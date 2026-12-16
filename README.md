@@ -5,6 +5,8 @@ An open-source alternative to ChatGPT Skydive that runs entirely on your own Mac
 
 <p align="center">
 <a href="https://github.com/GianmarcoLugaresi/Aria/releases"><img src="https://img.shields.io/github/v/release/GianmarcoLugaresi/Aria?display_name=tag" alt="Release"></a>
+<a href="https://github.com/GianmarcoLugaresi/Aria/releases"><img src="https://img.shields.io/github/downloads/GianmarcoLugaresi/Aria/total" alt="Downloads"></a>
+<a href="https://github.com/GianmarcoLugaresi/Aria/stargazers"><img src="https://img.shields.io/github/stars/GianmarcoLugaresi/Aria?style=flat" alt="Stars"></a>
 <a href="LICENSE"><img src="https://img.shields.io/github/license/GianmarcoLugaresi/Aria" alt="License: MIT"></a>
 <img src="https://img.shields.io/badge/macOS-26%2B-black" alt="macOS 26+">
 <img src="https://img.shields.io/badge/Apple%20silicon-MLX-blue" alt="Apple silicon">
