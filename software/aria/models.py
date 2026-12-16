@@ -7,6 +7,7 @@
     python -m aria.models workspace --config config.yaml status|set PERCORSO|clear                 -> la cartella dove Aria puo' scrivere e leggere file
     python -m aria.models power    --config config.yaml status|NOME on|off                         -> accende/spegne un potere di Aria (promemoria, musica...)
     python -m aria.models language --config config.yaml status|set it|en|auto                      -> la lingua di Aria (scritte, voce, riconoscimento, carattere)
+    python -m aria.models speaks   --config config.yaml status|on|off                              -> «Aria può parlare?»: off = solo testo, nessun modello della voce
 
 --stt = modello di riconoscimento vocale (MLX Whisper, repo Hugging Face); --llm = chatbot: "mlx:org/nome" = dentro Aria (nessun Ollama),
 un nome senza prefisso ("gemma3:4b") = un modello di Ollama.
@@ -220,6 +221,7 @@ def _remove_flags(entries: list[dict], key: str, active: str) -> None:
 
 def status(config_path: str, llms="auto", extra_stt: str | None = None, extra_llm: str | None = None) -> dict:
     base = cfgmod.load(config_path, settings=False)
+    speaks = P.get_speaks(config_path)
     settings = P.load_settings(config_path)
     llms = installed_llms() if llms == "auto" else llms
     profs = []
@@ -234,7 +236,7 @@ def status(config_path: str, llms="auto", extra_stt: str | None = None, extra_ll
             l_gb = next((m["gb"] for m in (llms or []) if m["name"] == r["llm"]), prof["llm_gb"])
         need = (0 if s_inst else (s_mb or 0)) + (0 if l_inst else l_gb * 1000)
         profs.append({
-            "id": pid, "label": P.profile_text(pid)[0], "summary": P.profile_text(pid)[1], "ram_gb": prof["ram_gb"], "measured": prof["measured"],
+            "id": pid, "label": P.profile_text(pid)[0], "summary": P.profile_text(pid)[1], "ram_gb": prof["ram_gb"] if speaks else round(prof["ram_gb"] - P.VOICE_GB, 1), "measured": prof["measured"] and speaks,
             "stt": {"name": repo, "label": P.stt_display_label(repo), "mb": s_mb, "installed": s_inst},
             "llm": {"name": r["llm"], "label": P.llm_label(r["llm"]), "mb": round(l_gb * 1000), "installed": l_inst},
             "need_mb": round(need),
@@ -282,7 +284,17 @@ def status(config_path: str, llms="auto", extra_stt: str | None = None, extra_ll
         "powers": powers_status(config_path),
         "wake_phrase": _wake_status(config_path),
         "language": language_status(config_path),
+        "speaks": speaks, "voice_gb": P.voice_gb(config_path, current_language(config_path)),
     }
+
+
+# ------------------------------------------------------------------------------------ «Aria può parlare?»
+def speaks_set(config_path: str, value: str) -> dict:
+    v = (value or "").strip().lower()
+    if v not in ("on", "off"):
+        return {"ok": False, "error": i18n.pick("usa on (parla) oppure off (solo testo)", ui_en.MSG["speaks_bad"])}
+    P.set_speaks(config_path, v == "on")
+    return {"ok": True, "speaks": P.get_speaks(config_path)}
 
 
 # ------------------------------------------------------------------------------------ la lingua
@@ -370,7 +382,7 @@ def _voice_hint() -> str:
     import importlib.util
     if importlib.util.find_spec("mlx_audio") is None:
         return " ⚠︎ Manca il componente della voce: rilancia l'installazione."
-    return " Il modello è già sul Mac: parte in una quindicina di secondi." if ready else " Il modello (~0,9 GB) non c'è ancora: lo scarica da sola, in background, appena la accendi."
+    return " Il modello è già sul Mac: parte in una quindicina di secondi." if ready else " Il modello (~1,7 GB) non c'è ancora: lo scarica da sola, in background, appena la accendi."
 
 
 def powers_status(config_path: str) -> list[dict]:
@@ -684,9 +696,12 @@ def remove(config_path: str, kind: str, ident: str, st: dict | None = None, clie
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="aria.models")
-    ap.add_argument("cmd", choices=["status", "download", "apply", "remove", "workspace", "power", "wake", "language"])
+    ap.add_argument("cmd", choices=["status", "download", "apply", "remove", "workspace", "power", "wake", "language", "speaks",
+                                      "memory", "character", "prefs", "phrases", "ha", "backup", "ext"])
     ap.add_argument("profile", nargs="?")
     ap.add_argument("ident", nargs="?")
+    ap.add_argument("extra", nargs="?")                                        # (prefs set ID on|off)
+    ap.add_argument("--data")                                                  # JSON per i comandi delle pagine delle Impostazioni (blocco 8)
     ap.add_argument("--config", required=True)
     ap.add_argument("--llm")
     ap.add_argument("--stt")
@@ -694,8 +709,17 @@ def main(argv=None) -> int:
     ap.add_argument("--extra-llm")
     a = ap.parse_args(argv)
     i18n.set_language(current_language(a.config))                              # i testi (stato, errori, descrizioni) escono nella lingua scelta
+    if a.cmd in ("memory", "character", "prefs", "phrases", "ha", "backup", "ext"):   # blocco 8: vedi impostazioni.py (un solo JSON in uscita, i segreti solo da stdin)
+        from . import impostazioni
+        res = impostazioni.run(a.cmd, a.profile, a.ident, a.extra, a.data, a.config)
+        print(json.dumps(res, ensure_ascii=False))
+        return 0 if res.get("ok") else 1
     if a.cmd == "language":                                                    # language status | language set it|en|auto
         res = language_set(a.config, a.ident or "") if a.profile == "set" else {"ok": True, **language_status(a.config)}
+        print(json.dumps(res, ensure_ascii=False))
+        return 0 if res["ok"] else 1
+    if a.cmd == "speaks":                                                      # speaks | speaks on | speaks off
+        res = {"ok": True, "speaks": P.get_speaks(a.config)} if a.profile in (None, "status") else speaks_set(a.config, a.profile)
         print(json.dumps(res, ensure_ascii=False))
         return 0 if res["ok"] else 1
     if a.cmd == "status":

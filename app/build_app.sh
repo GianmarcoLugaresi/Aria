@@ -11,7 +11,7 @@ BIN="$(swift build -c release --arch arm64 --show-bin-path)/Aria"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Aria"
-cp Resources/overlay.html Resources/neural.js "$APP/Contents/Resources/"
+cp Resources/orb.html Resources/neural.js "$APP/Contents/Resources/"                    # i pallini della schermatina (overlay.html e' la schermata di Windows)
 [ -f Resources/AppIcon.icns ] && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 cp Resources/MenuIcon.png Resources/MenuIconMuted.png "$APP/Contents/Resources/"        # logo nella barra dei menu
 
@@ -25,14 +25,16 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleExecutable</key><string>Aria</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.4.0</string>
-  <key>CFBundleVersion</key><string>5</string>
+  <key>CFBundleShortVersionString</key><string>0.5.0</string>
+  <key>CFBundleVersion</key><string>6</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array><string>en</string><string>it</string></array>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSAppleEventsUsageDescription</key><string>Aria controls Reminders, Calendar, Music and your Shortcuts only when you ask her out loud.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Aria controls Reminders, Calendar, Music, Contacts, Messages, Mail, your apps and your Shortcuts only when you ask her out loud.</string>
+  <key>NSContactsUsageDescription</key><string>Aria looks up the name you say in your Contacts to call or text that person, only when you ask her. Your contacts stay on your Mac.</string>
+  <key>NSCameraUsageDescription</key><string>Aria takes a photo only when you ask her to read a label, reads the text and deletes the photo right away. Nothing is sent to anyone.</string>
   <key>NSMicrophoneUsageDescription</key><string>Aria listens to your voice to answer you. The audio stays on your Mac and is not sent to anyone.</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 </dict></plist>
@@ -41,11 +43,15 @@ PLIST
 # I testi che macOS mostra nelle richieste di permesso seguono la lingua del Mac: inglese di fabbrica (Info.plist), italiano per chi ha il Mac in italiano.
 mkdir -p "$APP/Contents/Resources/en.lproj" "$APP/Contents/Resources/it.lproj"
 cat > "$APP/Contents/Resources/en.lproj/InfoPlist.strings" <<'STRINGS'
-"NSAppleEventsUsageDescription" = "Aria controls Reminders, Calendar, Music and your Shortcuts only when you ask her out loud.";
+"NSAppleEventsUsageDescription" = "Aria controls Reminders, Calendar, Music, Contacts, Messages, Mail, your apps and your Shortcuts only when you ask her out loud.";
+"NSContactsUsageDescription" = "Aria looks up the name you say in your Contacts to call or text that person, only when you ask her. Your contacts stay on your Mac.";
+"NSCameraUsageDescription" = "Aria takes a photo only when you ask her to read a label, reads the text and deletes the photo right away. Nothing is sent to anyone.";
 "NSMicrophoneUsageDescription" = "Aria listens to your voice to answer you. The audio stays on your Mac and is not sent to anyone.";
 STRINGS
 cat > "$APP/Contents/Resources/it.lproj/InfoPlist.strings" <<'STRINGS'
-"NSAppleEventsUsageDescription" = "Aria controlla Promemoria, Calendario, Musica e le tue Scorciatoie solo quando glielo chiedi a voce.";
+"NSAppleEventsUsageDescription" = "Aria controlla Promemoria, Calendario, Musica, Contatti, Messaggi, Mail, le tue app e le tue Scorciatoie solo quando glielo chiedi a voce.";
+"NSContactsUsageDescription" = "Aria cerca nei tuoi Contatti il nome che dici per chiamare o scrivere a quella persona, solo quando glielo chiedi. I contatti restano sul tuo Mac.";
+"NSCameraUsageDescription" = "Aria scatta una foto solo quando le chiedi di leggere un'etichetta, legge il testo e cancella subito la foto. Non viene inviato niente a nessuno.";
 "NSMicrophoneUsageDescription" = "Aria ascolta la tua voce per risponderti. L'audio resta sul tuo Mac e non viene inviato a nessuno.";
 STRINGS
 
@@ -58,12 +64,14 @@ if [ -z "$IDENTITY" ]; then                                       # «Aria Local
   IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | grep -o '"Aria Local"' | head -1 | tr -d '"' || true)"
   [ -z "$IDENTITY" ] && IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | grep -o '"Apple Development: [^"]*"' | head -1 | tr -d '"' || true)"
 fi
+# ${IDENTITY} tra graffe prima di «»» o di una lettera accentata: la bash di macOS nel Terminale (UTF-8) attacca quel carattere al nome
+# della variabile, e con set -u lo script si fermava qui, subito dopo la firma («IDENTITY…: unbound variable»)
 if [ -n "$IDENTITY" ] && security find-identity -v -p codesigning 2>/dev/null | grep -q "\"$IDENTITY\""; then
   if codesign --force --deep --sign "$IDENTITY" "$APP" >/dev/null 2>&1; then
-    echo "Firmata con «$IDENTITY»: i permessi restano tra una versione e l'altra."
+    echo "Firmata con «${IDENTITY}»: i permessi restano tra una versione e l'altra."
   else                                                                # (portachiavi rifiutato o certificato scaduto: si torna alla firma ad hoc)
     codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
-    echo "attenzione: firma con «$IDENTITY» non riuscita: firmata ad hoc (i permessi di macOS vanno ridati dopo l'aggiornamento)"
+    echo "attenzione: firma con «${IDENTITY}» non riuscita: firmata ad hoc (i permessi di macOS vanno ridati dopo l'aggiornamento)"
   fi
 else
   codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || echo "attenzione: firma non riuscita"

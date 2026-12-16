@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Aria · i pallini</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  body.preview { background: #b5ac98; }
+  /* i pallini sono bianchi: un filo scuro e un'ombra morbida li staccano anche da una pagina bianca */
+  .orb { position: absolute; inset: 0; filter: drop-shadow(0 0 .5px rgba(0, 0, 0, .5)) drop-shadow(0 .5px 2px rgba(0, 0, 0, .34)); }
+  canvas { width: 100%; height: 100%; display: block; }
+</style>
+</head>
+<body>
+<div class="orb"><canvas id="c"></canvas></div>
+<script src="neural.js"></script>
+<script>
+/* I pallini di Aria per l'app del Mac (Overlay.swift): stanno in un cerchio di vetro sotto il notch. Le scritte le fa l'app; qui arrivano solo lo stato e
+   il livello della voce. Windows e il display fisico usano ancora overlay.html e hardware/display, con la nuvola larga.
+   Parametri: ?demo=1 (gli stati uno dopo l'altro, su un fondo colorato, per il browser) &ws=ws://... */
+const Q = new URLSearchParams(location.search);
+const brain = new NeuralBrain(document.getElementById('c'), {nodes: 8, seed: 4, round: true, dot: 2.75});
+let state = 'idle';
+
+function connect() {
+  const ws = new WebSocket(Q.get('ws') || window.ARIA_WS || 'ws://127.0.0.1:8765');
+  ws.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch (_) { return; }
+    if (m.state) brain.setState(state = m.state);
+    if (m.level !== undefined) brain.setLevel(+m.level);
+  };
+  ws.onclose = () => { brain.setState(state = 'idle'); brain.setLevel(0); setTimeout(connect, 1000); };
+  ws.onerror = () => ws.close();
+}
+
+const DEMO = Q.get('demo') === '1', CYCLE = ['idle', 'listening', 'thinking', 'speaking'];
+if (DEMO) document.body.classList.add('preview'); else connect();
+const t0 = performance.now();
+(function loop(now) {
+  const t = (now - t0) / 1000;
+  if (DEMO) {
+    const s = Q.get('state') || CYCLE[Math.floor(t / 4) % 4];
+    if (s !== state) brain.setState(state = s);
+    brain.setLevel(s === 'listening' || s === 'speaking' ? Math.pow(Math.abs(Math.sin(t * 5.8)), 1.5) * (t % 3.2 > 2.7 ? 0 : 0.8) : 0);
+  }
+  brain.draw(t);
+  requestAnimationFrame(loop);
+})(t0);
+</script>
+</body>
+</html>

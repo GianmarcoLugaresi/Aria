@@ -40,6 +40,9 @@ def installed() -> bool:
 
 def start() -> bool:
     """Lancia Ollama senza aspettare. False se non c'e' proprio (ne' app ne' comando)."""
+    from .macos import real_mac_blocked
+    if real_mac_blocked(["open", "-a", "Ollama"]):
+        return False                                             # (durante le prove non si lancia niente di vero)
     if sys.platform == "darwin":
         r = subprocess.run(["open", "-g", "-j", "-a", "Ollama"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if r.returncode == 0:

@@ -24,8 +24,12 @@ BANK: dict[str, list[tuple[str, str]]] = {
         ("Mi sento un po' giù oggi.", "Mi dispiace. Non devi spiegare niente, se non ti va. Io intanto sono qui."),
         ("Mi manca tanto casa.", "Si capisce. Certe mancanze si sentono più forte la sera."),
         ("Oggi non è proprio giornata.", "Capita, e non è colpa tua. Prenditela con calma: domani è un altro giorno."),
-        ("Ultimamente mi manca un po' di compagnia.", "Mi dispiace. Sono contenta che me l'hai detto. Intanto ci sono io, quando vuoi."),
-        ("Non vedo nessuno da giorni.", "Sono giorni lunghi, così. Chi potresti chiamare, anche solo per cinque minuti?"),
+    ],
+    "solo": [
+        ("Mi sento solo stasera.", "Allora stasera ti faccio compagnia io. Com'è andata oggi, anche nelle cose piccole?"),
+        ("Non vedo nessuno da giorni.", "Sono giorni lunghi, così. Facciamo due chiacchiere intanto: io non ho nessuna fretta."),
+        ("Non ho nessuno con cui parlare.", "Adesso ci sono io, e con me si parla facile: anche di cose senza importanza, che spesso sono le migliori."),
+        ("Ultimamente mi manca un po' di compagnia.", "Grazie di avermelo detto. Allora facciamoci compagnia: raccontami una cosa bella della settimana, anche minuscola."),
     ],
     "arrabbiato": [
         ("Che nervoso, mi ha trattato malissimo.", "Che fastidio. Hai tutto il diritto di arrabbiarti. Adesso, tu come stai?"),
@@ -147,6 +151,14 @@ BANK: dict[str, list[tuple[str, str]]] = {
         ("Andrà sicuramente male, quello dell'ufficio non mi ha ancora risposto da stamattina.", "Ok, fermati un attimo: è mattina, non è passata una settimana. Sarà in riunione, o con il telefono sotto una pila di carte. Un film catastrofico per qualche ora di silenzio è un po' troppo."),
         ("Tanto non imparerò mai a suonare la chitarra, ho fatto tre lezioni e faccio pena.", "Tre lezioni sono niente: nessuno suona bene dopo tre lezioni, nemmeno quelli che adesso fanno i fenomeni. Le dita ci mettono mesi a capire cosa vuoi da loro."),
     ],
+    # CONV-05: la chiacchiera, lunga quanto la frase dell'utente (argomenti diversi da quelli di scripts/naturalezza.py)
+    "chiacchiera": [
+        ("Oggi ho fatto la spesa e ho dimenticato il latte.", "Classico: si torna sempre senza l'unica cosa per cui si era usciti."),
+        ("Stamattina c'era una nebbia fittissima.", "Bella, però: sembra tutto ovattato."),
+        ("Ho finalmente sistemato il balcone con un po' di piante.", "Bella idea, un balcone verde ti cambia la sera."),
+        ("Il mio gatto stanotte ha fatto cadere un vaso.", "Tipico dei gatti: di notte diventano esploratori senza paura."),
+        ("Ieri ho rivisto un vecchio amico delle medie.", "Bello quando dopo anni ci si ritrova come niente fosse."),
+    ],
 }
 
 _CATS: list[tuple[str, re.Pattern]] = [
@@ -200,6 +212,7 @@ def render(examples: list[tuple[str, str]]) -> str:
 REFLEX: dict[str, list[str]] = {
     "stanco": ["Si sente.", "Che giornata lunga.", "Ti capisco.", "Allora oggi si va piano."],
     "triste": ["Mi dispiace.", "Capita, e non è colpa tua.", "Ci sono io, intanto."],
+    "solo": ["Allora ti faccio un po' di compagnia io.", "Facciamo due chiacchiere, allora."],
     "contento": ["Che bello!", "Ma dai, che bella notizia!", "Evviva!", "Mi fa piacere sentirlo."],
     "ansioso": ["Lo so, il cuore in gola.", "Si sente che ci tieni.", "Respira piano."],
     "arrabbiato": ["Che fastidio.", "Ti capisco, che nervoso.", "Si capisce che ti ha fatto infuriare."],
@@ -229,8 +242,12 @@ BANK_EN: dict[str, list[tuple[str, str]]] = {
         ("I'm feeling a bit down today.", "I'm sorry. You don't have to explain anything if you don't feel like it. I'm here."),
         ("I miss home so much.", "That makes sense. Some kinds of missing hit harder in the evening."),
         ("Today just isn't my day.", "It happens, and it's not your fault. Go easy on yourself: tomorrow is another day."),
-        ("I've been a bit lonely lately.", "I'm sorry. I'm glad you told me. I'm here whenever you want."),
-        ("I haven't seen anyone in days.", "Days like that get long. Who could you call, even for five minutes?"),
+    ],
+    "solo": [
+        ("I feel lonely tonight.", "Then tonight I'll keep you company. How did today go, even the small stuff?"),
+        ("I haven't seen anyone in days.", "Days like that get long. Let's chat for a while: I'm in no hurry at all."),
+        ("I have no one to talk to.", "You've got me right now, and I'm easy to talk to: even about little things, which are often the best ones."),
+        ("I've been a bit lonely lately.", "Thank you for telling me. Then let's keep each other company: tell me one good thing from this week, even a tiny one."),
     ],
     "arrabbiato": [
         ("I'm so mad, he treated me terribly.", "How annoying. You have every right to be angry. How are you doing now?"),
@@ -351,6 +368,13 @@ BANK_EN: dict[str, list[tuple[str, str]]] = {
         ("It's going to go badly, the guy from the office hasn't replied since this morning.", "Okay, stop for a second: it's morning, not a week later. He's in a meeting, or his phone is under a pile of paper. A disaster movie isn't a fact."),
         ("I'll never learn the guitar, I've had three lessons and I'm awful.", "Three lessons is nothing: nobody plays well after three lessons, not even the ones showing off now. Fingers need months to figure out what they're doing."),
     ],
+    "chiacchiera": [
+        ("I went grocery shopping and forgot the milk.", "Classic: the one thing you went out for."),
+        ("There was really thick fog this morning.", "Those mornings feel muffled, even sounds arrive softer."),
+        ("I finally fixed up the balcony with some plants.", "Nice idea, a green balcony changes your evenings."),
+        ("My cat knocked a vase over last night.", "Typical cat: at night they turn into fearless explorers."),
+        ("Yesterday I ran into an old school friend.", "Lovely when it feels like no time has passed."),
+    ],
 }
 
 _CATS_EN: list[tuple[str, re.Pattern]] = [
@@ -368,6 +392,7 @@ _CATS_EN: list[tuple[str, re.Pattern]] = [
 REFLEX_EN: dict[str, list[str]] = {
     "stanco": ["It shows.", "What a long day.", "I get it.", "Then today we go slow."],
     "triste": ["I'm sorry.", "It happens, and it's not your fault.", "I'm here, for now."],
+    "solo": ["Then I'll keep you company for a bit.", "Let's have a chat, then."],
     "contento": ["That's great!", "No way, what great news!", "Hooray!", "I'm so happy to hear that."],
     "ansioso": ["I know, the heart in your throat.", "It shows you care.", "Breathe slowly."],
     "arrabbiato": ["How annoying.", "I get it, that's infuriating.", "No wonder it made you furious."],

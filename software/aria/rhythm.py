@@ -75,6 +75,7 @@ MOVES = {
     "traino": "Non fargli domande e non dargli consigli: porta tu la conversazione. Dì un pensiero tuo sulla situazione, un'osservazione curiosa o una scena quotidiana in cui ci si riconosce. Parla in generale, senza raccontare cose che ti sono successe.",
     "attrito": "Non dargli ragione per gentilezza e non dire «capisco». Smonta con ironia affettuosa il film che si sta facendo, riportandolo coi piedi per terra con un fatto concreto. Niente consigli e niente «prova a…»: ruvida ma dalla sua parte.",
     "posizione": "Ha obiettato o chiesto altro sul tuo parere: tieni la tua posizione. Se l'obiezione è buona concedi una mezza frase, poi di' perché per te vale ancora la tua scelta. Non cambiare idea al primo ostacolo e non dire «dipende».",
+    "chiacchiera": "È una chiacchiera: rispondi come un'amica, lunga più o meno quanto lui, con parole tue e UNA cosa concreta (un parere, un dettaglio, una battuta leggera). Niente spiegoni e niente elenchi.",
 }
 
 
@@ -91,27 +92,36 @@ def _turn(mode: str, allow_question: bool) -> Turn:
     return Turn(mode, lo, hi, sent, tok, dt, allow_question, (rhythm_en.MOVES if i18n.is_en() else MOVES)[mode], shots)
 
 
+def _chat_turn(words: int, allow_question: bool) -> Turn:
+    """CONV-05: una chiacchiera e' lunga quanto la frase dell'utente (le persone: mediana 9 parole), al massimo due frasi. Il tetto della generazione resta
+    largo: a tagliare e' il Governor, a fine frase."""
+    lo, hi = max(3, round(words * 0.6)), min(20, max(8, round(words * 1.4)))
+    return Turn("chiacchiera", lo, hi, 2, 120, 0.0, allow_question, (rhythm_en.MOVES if i18n.is_en() else MOVES)["chiacchiera"], "chiacchiera")
+
+
 def asked_last(history: list[dict]) -> bool:
     """L'ultima cosa che Aria ha detto era una domanda? (in quel caso questo turno non ne fa: mai due di fila)"""
     last = next((m["content"] for m in reversed(history) if m.get("role") == "assistant" and m.get("content", "").strip()), "")
     return last.rstrip().endswith("?")
 
 
-def plan(history: list[dict], user_text: str, mood: str | None = None, long: str | None = None, rng: random.Random | None = None, prev: str | None = None) -> Turn | None:
+def plan(history: list[dict], user_text: str, mood: str | None = None, long: str | None = None, rng: random.Random | None = None, prev: str | None = None,
+         can_ask: bool | None = None) -> Turn | None:
     """Il tipo di turno per questa frase, oppure None (si lascia fare a style.turn_hint: saluti, ok, emozioni forti, spiegazioni lunghe richieste, quiz…).
-    `history` e' la conversazione SENZA la frase di adesso; `prev` la mossa del turno prima (un parere si difende anche alla frase dopo)."""
+    `history` e' la conversazione SENZA la frase di adesso; `prev` la mossa del turno prima (un parere si difende anche alla frase dopo);
+    `can_ask`: se una domanda e' ammessa (lo decide la regia, arbiter.py: al massimo una ogni 3 turni); None = solo «non due di fila»."""
     if long or mood:
         return None                                                         # richieste di discorsi lunghi e momenti delicati hanno le loro regole
     text = (user_text or "").strip()
     if not text:
         return None
     from . import dialog
-    if dialog.is_ack(text) or dialog.is_laugh(text):
+    if dialog.is_ack(text) or dialog.is_laugh(text) or dialog.is_thanks(text) or dialog.is_greeting(text):
         return None
     rng = rng or random
     t = normalize(text)
     words = len(text.split())
-    can_ask = not asked_last(history)
+    can_ask = (not asked_last(history)) if can_ask is None else (can_ask and not asked_last(history))
     R = rhythm_en if i18n.is_en() else sys.modules[__name__]
     _SELF_DOWN, _CATASTROPHE, _OPINION, _DEEP, _BIG_DECISION, _LOW_ENERGY = R.SELF_DOWN, R.CATASTROPHE, R.OPINION, R.DEEP, R.BIG_DECISION, R.LOW_ENERGY
     if _SELF_DOWN.search(t) or _CATASTROPHE.search(t):
@@ -128,6 +138,9 @@ def plan(history: list[dict], user_text: str, mood: str | None = None, long: str
         return _turn("traino", False)
     if words >= 24 and not text.endswith("?"):
         return _turn("risonanza", can_ask and rng.random() < 0.85)           # un racconto/sfogo: reagisce e (di solito) chiede un dettaglio
+    from . import arbiter
+    if not arbiter.is_question(text) and not arbiter.is_request(text):
+        return _chat_turn(words, can_ask and rng.random() < 0.35)            # CONV-05: una chiacchiera, lunga quanto la sua frase
     return None
 
 

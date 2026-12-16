@@ -50,6 +50,8 @@ enum Paths {
         var env = ProcessInfo.processInfo.environment
         env["PYTHONPATH"] = software
         env["PYTHONUNBUFFERED"] = "1"
+        if let id = Bundle.main.bundleIdentifier { env["ARIA_APP_BUNDLE_ID"] = id }      // chi e' l'app: dopo un aggiornamento screen.py toglie (una volta)
+        if let exe = Bundle.main.executablePath { env["ARIA_APP_EXE"] = exe }            // la voce vecchia del permesso «Registrazione schermo»
         if let bin = bundledBin { env["ARIA_BIN"] = bin }
         if ProcessInfo.processInfo.environment["ARIA_HOME"] != nil { env["HOME"] = home.path }
         if isBundled {

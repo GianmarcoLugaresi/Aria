@@ -39,6 +39,9 @@ DEFAULTS: dict[str, Any] = {
         "barge_in_ms": 260,
         "filler_after_ms": 0,            # >0: se la risposta tarda dice "vediamo..." (spento: la voce cortissima cambia timbro)
         "first_chunk_min_chars": 30,     # la prima frase non parte da sola se piu' corta: Pocket TTS cambierebbe timbro
+        "smart_pause_ms": 256,           # CONV-01 (potere «Capisce quando hai finito di parlare»): dopo questa pausa Smart Turn decide se hai finito
+        "smart_wait_ms": 2000,           #   se «sta pensando», il silenzio massimo prima di chiudere comunque (al massimo 4000)
+        "smart_threshold": 0.5,          #   da questa probabilita' in su «ha finito»
     },
     "vad": {"threshold": 0.5, "kind": "auto", "gain": "auto"},    # auto = Silero se disponibile, altrimenti energia; gain: volume dato al RILEVATORE (non a Whisper) quando parli piano; "auto" lo adatta, 1 = spento
     # cervelli in ordine di preferenza: il primo raggiungibile vince, per ogni stadio

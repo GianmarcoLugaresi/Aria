@@ -32,7 +32,35 @@ class MacError(Exception):
     """Un problema spiegabile all'utente, gia' nella sua lingua (italiano o inglese, vedi i18n.py)."""
 
 
+BLOCKED: list[list[str]] = []                  # i comandi veri fermati durante le prove (ARIA_NO_REAL_MAC): a fine prova devono essere zero
+
+
+def real_mac_blocked(argv: list[str] | None = None) -> bool:
+    """Durante le prove (ARIA_NO_REAL_MAC=1) nessun comando arriva davvero al Mac: chi ci prova viene segnato in BLOCKED e la prova fallisce."""
+    if not os.environ.get("ARIA_NO_REAL_MAC"):
+        return False
+    if argv is not None:
+        BLOCKED.append([str(a) for a in argv])
+    return True
+
+
+def helper_blocked(argv: list[str]) -> bool:
+    """Come real_mac_blocked, per i programmi di supporto (OCR, accessibilita', puntatore, cattura dello schermo, telecamera): durante le prove passano
+    solo quelli finti che le prove scrivono nella cartella temporanea."""
+    if not os.environ.get("ARIA_NO_REAL_MAC"):
+        return False
+    import tempfile
+    exe = os.path.realpath(str(argv[0]))
+    tmp = os.path.realpath(tempfile.gettempdir())
+    if exe.startswith(tmp + os.sep) or "/pytest-of-" in exe or exe == os.path.realpath(sys.executable):
+        return False
+    BLOCKED.append([str(a) for a in argv])
+    return True
+
+
 def _subprocess_run(argv: list[str], timeout: float, stdin: str | None = None) -> tuple[int, str, str]:
+    if real_mac_blocked(argv):
+        raise MacError(f"(prova) comando vero bloccato: {os.path.basename(str(argv[0]))}")
     try:
         p = subprocess.run(argv, input=stdin, capture_output=True, text=True, timeout=timeout, check=False)
     except subprocess.TimeoutExpired:
@@ -90,6 +118,26 @@ SEARCH_URLS_EN = {"wikipedia": "https://en.wikipedia.org/w/index.php?search={q}"
                   "twitter": "https://x.com/search?q={q}", "netflix": "https://www.netflix.com/search?q={q}"}
 
 
+# i pannelli di Impostazioni di Sistema (MAC-06): id letti da /System/Library/ExtensionKit/Extensions (CFBundleIdentifier) su macOS 26
+SETTINGS_PANES = {
+    "wifi": "com.apple.wifi-settings-extension", "bluetooth": "com.apple.BluetoothSettings", "focus": "com.apple.Focus-Settings.extension",
+    "display": "com.apple.Displays-Settings.extension", "sound": "com.apple.Sound-Settings.extension", "battery": "com.apple.Battery-Settings.extension",
+    "appearance": "com.apple.Appearance-Settings.extension", "notifications": "com.apple.Notifications-Settings.extension",
+    "printers": "com.apple.Print-Scan-Settings.extension", "network": "com.apple.Network-Settings.extension", "keyboard": "com.apple.Keyboard-Settings.extension",
+    "trackpad": "com.apple.Trackpad-Settings.extension", "desktop": "com.apple.Desktop-Settings.extension", "update": "com.apple.Software-Update-Settings.extension",
+    "privacy": "com.apple.settings.PrivacySecurity.extension", "accessibility": "com.apple.Accessibility-Settings.extension",
+}
+# i soli tipi di file che Aria apre o stampa: documenti, fogli, presentazioni, immagini (mai .app, .command, .sh, .pkg, .dmg…)
+DOC_EXTS = {".pdf", ".doc", ".docx", ".pages", ".txt", ".rtf", ".md", ".odt", ".key", ".ppt", ".pptx", ".numbers", ".xls", ".xlsx", ".csv", ".epub", ".png", ".jpg", ".jpeg",
+            ".heic", ".gif", ".tiff", ".webp"}
+
+
+def clean_number(number: str) -> str | None:
+    """«+39 333 123-4567» -> «+393331234567»; None se non e' un numero di telefono (da 3 a 15 cifre, «+» solo all'inizio)."""
+    s = re.sub(r"[\s().-]", "", number or "")
+    return s if re.fullmatch(r"\+?\d{3,15}", s) else None
+
+
 def site_url(query: str) -> str | None:
     """«youtube», «repubblica punto it», «example.com» -> un indirizzo https sicuro (mai IP, localhost o altri protocolli)."""
     q = re.sub(r"[^a-z0-9. -]+", " ", query.lower().translate(_ACCENTS))          # si tengono i punti: "example.com" e' un indirizzo
@@ -109,6 +157,11 @@ def search_url(engine: str, text: str) -> str | None:
     e = normalize(engine)
     tpl = (SEARCH_URLS_EN.get(e) if i18n.is_en() else None) or _SEARCH_URLS.get(e)
     return tpl.format(q=urllib.parse.quote(text.strip(), safe="")) if tpl and text.strip() else None
+
+
+def is_folder(path: str) -> bool:
+    """Una cartella vera, non un'app o un documento fatto a cartella («Foto.photoslibrary», «Aria.app»)."""
+    return os.path.isdir(path) and not re.fullmatch(r"\.[A-Za-z]{2,}\w*", os.path.splitext(path)[1]) and not os.path.isdir(os.path.join(path, "Contents"))
 
 
 class Mac:
@@ -215,6 +268,92 @@ class Mac:
         code, _o, _e = self._run(["open", url], 15.0, None)
         if code != 0:
             raise MacError(i18n.pick("Non sono riuscita ad aprire il sito.", "I couldn't open the website."))
+
+    def open_url_in(self, url: str, app: str) -> None:
+        """Un indirizzo web in un'app precisa («apri YouTube su Chrome»)."""
+        self._need_mac()
+        if urllib.parse.urlparse(url).scheme not in ("http", "https"):
+            raise MacError(i18n.pick("Apro solo indirizzi web.", "I only open web addresses."))
+        code, _o, _e = self._run(["open", "-a", app, url], 15.0, None)
+        if code != 0:
+            raise MacError(i18n.pick(f"Non sono riuscita ad aprire il sito con {app}.", f"I couldn't open the website with {app}."))
+
+    def open_folder(self, path: str) -> None:
+        """Una cartella nel Finder. Mai un'app o un altro pacchetto: sono cartelle anche quelli, ma aprirli vuol dire avviarli."""
+        self._need_mac()
+        p = os.path.realpath(path)
+        if not is_folder(p):
+            raise MacError(i18n.pick("Quella non è una cartella che posso aprire.", "That isn't a folder I can open."))
+        code, _o, _e = self._run(["open", p], 15.0, None)
+        if code != 0:
+            raise MacError(i18n.pick("Non sono riuscita ad aprire la cartella.", "I couldn't open the folder."))
+
+    # ---------------------------------------------------------------- blocco 4: telefonare, Impostazioni, documenti, appunti, Spotlight, stampa, Portachiavi
+    def dial(self, number: str, video: bool = False) -> None:
+        """Telefona con l'iPhone collegato (tel:) o in FaceTime video (facetime:). Nel comando vanno solo cifre (e il «+»), mai il testo detto."""
+        self._need_mac()
+        digits = clean_number(number)
+        if digits is None:
+            raise MacError(i18n.pick("Quel numero non mi sembra valido.", "That number doesn't look valid to me."))
+        code, _o, _e = self._run(["open", ("facetime:" if video else "tel:") + digits], 15.0, None)
+        if code != 0:
+            raise MacError(i18n.pick("Non sono riuscita ad avviare la chiamata: controlla che l'iPhone sia collegato al Mac (Impostazioni di FaceTime, «Chiamate da iPhone»).",
+                                     "I couldn't start the call: check that your iPhone is linked to the Mac (FaceTime settings, \"Calls from iPhone\")."))
+
+    def open_settings(self, pane: str) -> None:
+        """Apre un pannello di Impostazioni di Sistema: solo quelli della tabella SETTINGS_PANES (id letti da /System/Library/ExtensionKit/Extensions)."""
+        self._need_mac()
+        pid = SETTINGS_PANES.get(pane)
+        if pid is None:
+            raise MacError(i18n.pick("Non conosco quel pannello delle Impostazioni.", "I don't know that Settings pane."))
+        code, _o, _e = self._run(["open", "x-apple.systempreferences:" + pid], 15.0, None)
+        if code != 0:
+            raise MacError(i18n.pick("Non sono riuscita ad aprire le Impostazioni.", "I couldn't open Settings."))
+
+    def open_file(self, path: str) -> None:
+        """Apre un DOCUMENTO con la sua app (mai un programma, uno script o un pacchetto da installare)."""
+        self._need_mac()
+        p = os.path.realpath(path)
+        if not os.path.isfile(p) or os.path.splitext(p)[1].lower() not in DOC_EXTS:
+            raise MacError(i18n.pick("Quel file non lo apro: apro solo documenti, immagini e PDF.", "I won't open that file: I only open documents, pictures and PDFs."))
+        code, _o, _e = self._run(["open", p], 15.0, None)                           # (percorso assoluto: non puo' essere scambiato per un'opzione)
+        if code != 0:
+            raise MacError(i18n.pick("Non sono riuscita ad aprire il file.", "I couldn't open the file."))
+
+    def clipboard(self) -> str:
+        """Il testo negli appunti (quello copiato con Cmd+C). Vuoto se c'e' un'immagine o niente."""
+        self._need_mac()
+        code, out, _e = self._run(["pbpaste", "-Prefer", "txt"], 8.0, None)
+        return out if code == 0 else ""
+
+    def spotlight(self, query: str, onlyin: str) -> list[str]:
+        """I percorsi trovati da Spotlight (mdfind) dentro `onlyin`; la ricerca e' costruita da chi chiama con parole gia' ripulite."""
+        self._need_mac()
+        code, out, _e = self._run(["mdfind", "-onlyin", onlyin, query], 20.0, None)
+        return [ln for ln in (out or "").splitlines() if ln.strip()] if code == 0 else []
+
+    def default_printer(self) -> str | None:
+        self._need_mac()
+        code, out, _e = self._run(["lpstat", "-d"], 10.0, None)
+        if code != 0 or "no system default" in (out or "").lower() or ":" not in (out or ""):
+            return None
+        name = out.strip().rsplit(":", 1)[-1].strip()
+        return name if re.fullmatch(r"[A-Za-z0-9_.@-]{1,127}", name) else None
+
+    def print_file(self, path: str, printer: str) -> None:
+        self._need_mac()
+        p = os.path.realpath(path)
+        if not os.path.isfile(p) or not re.fullmatch(r"[A-Za-z0-9_.@-]{1,127}", printer):
+            raise MacError(i18n.pick("Non posso stampare quel file.", "I can't print that file."))
+        code, _o, err = self._run(["lp", "-d", printer, p], 30.0, None)
+        if code != 0:
+            raise MacError(i18n.pick("La stampante non ha accettato il file", "The printer didn't accept the file") + (f" ({err.strip().splitlines()[-1][:80]})." if (err or "").strip() else "."))
+
+    def keychain_secret(self, service: str) -> str | None:
+        """Una password salvata dall'utente nel Portachiavi (es. il token di Home Assistant): mai scritta nel registro."""
+        self._need_mac()
+        code, out, _e = self._run(["security", "find-generic-password", "-s", service, "-w"], 10.0, None)
+        return (out or "").strip() or None if code == 0 else None
 
     def open_music_search(self, app: str, query: str) -> None:
         """Apre la RICERCA nell'app musicale (Apple Music o Spotify): AppleScript non puo' cercare nel catalogo in streaming, ma la ricerca si apre.

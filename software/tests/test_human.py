@@ -89,7 +89,14 @@ def test_turn_hints_react_to_what_just_happened():
     assert "festeggia" in h
     hist = [{"role": "user", "content": "ciao"}, {"role": "assistant", "content": "Ciao! Tutto bene?"}]
     h = style.turn_hint(hist, "sì bene")
-    assert "NON farne" in h and "Non cominciare con «ciao»" in h                              # ha appena fatto una domanda e un attacco: non li ripete
+    assert "Non cominciare con «ciao»" in h                                                   # ha appena fatto un attacco: non lo ripete
+    assert "domand" not in h.lower()                                                          # le domande hanno una regola sola, quella della regia (arbiter.py)
+    from aria import arbiter
+    arb = arbiter.Arbiter()
+    arb.asked(1)                                                                              # ha appena fatto una domanda: al turno dopo non ne fa
+    plan = arb.decide(turn_no=2, text="sì bene", turn=None, long=None, mood=None, delicate=False, prefs=set(), ch=arbiter.character(None), recent=[],
+                      can_ask=arb.question_ok(2, arbiter.character(None)))
+    assert not plan.can_ask and any("NIENTE domande" in n for n in plan.notes)
     assert "maschile" in style.turn_hint([], "ok", "m") and "femminile" in style.turn_hint([], "ok", "f")
     assert "neutri" in style.turn_hint([], "ok")                                              # non sa se e' uomo o donna: giri neutri
     assert "tre o quattro frasi" in style.turn_hint([], "Che cos'è la fotosintesi?")

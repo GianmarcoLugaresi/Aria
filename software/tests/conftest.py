@@ -14,6 +14,34 @@ def _isolated_home(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_mac(monkeypatch):
+    """Nessuna prova parla davvero col Mac (osascript, open, lp, pbpaste, mdfind, la telecamera…): il comando vero viene fermato e segnato, e la prova fallisce."""
+    from aria import audio, macos, macplus, screen, stt
+    monkeypatch.setenv("ARIA_NO_REAL_MAC", "1")
+    nowhere = os.path.join(os.path.dirname(os.environ.get("HOME", "/nonexistent")), "nessun-programma-vero")
+    for mod, name in ((screen, "OCR_HELPER"), (screen, "AX_HELPER"), (screen, "POINTER_HELPER"), (stt, "APPLE_HELPER"), (audio, "VPMIC_HELPER"), (macplus, "CAMERA_HELPER")):
+        monkeypatch.setattr(mod, name, nowhere)              # i programmi di supporto VERI installati sul Mac (aria-pointer disegnava riquadri sullo schermo durante le prove)
+    for var in ("ARIA_AX", "ARIA_POINTER", "ARIA_APPLE_OCR", "ARIA_APPLE_STT", "ARIA_VPMIC", "ARIA_CAMERA", "ARIA_APP_BUNDLE_ID", "ARIA_APP_EXE"):
+        monkeypatch.delenv(var, raising=False)
+    macos.BLOCKED.clear()
+    yield
+    tried, macos.BLOCKED[:] = list(macos.BLOCKED), []
+    assert not tried, f"la prova ha provato a eseguire comandi veri sul Mac: {tried}"
+
+
+@pytest.fixture(autouse=True)
+def _no_real_net(monkeypatch):
+    """Notizie, radio e podcast (blocco 5) non vanno mai in rete nelle prove: passa solo un client finto (httpx.MockTransport) e `news_fetch`
+    iniettato; una richiesta vera viene fermata e la prova fallisce."""
+    from aria import sapere
+    monkeypatch.setenv("ARIA_NO_REAL_NET", "1")
+    sapere.BLOCKED.clear()
+    yield
+    tried, sapere.BLOCKED[:] = list(sapere.BLOCKED), []
+    assert not tried, f"la prova ha provato ad andare in rete davvero: {tried}"
+
+
+@pytest.fixture(autouse=True)
 def _italian_by_default(monkeypatch):
     """Di fabbrica le prove girano in italiano, qualunque sia la lingua del Mac che le esegue; chi vuole l'inglese usa la fixture `english`."""
     from aria import i18n
@@ -37,6 +65,13 @@ def english(monkeypatch):
 def _no_variety(monkeypatch):
     import aria.textutil as T
     monkeypatch.setattr(T, "VARIETY", False)                # le conferme sono sempre la prima variante: i test confrontano frasi esatte
+
+
+@pytest.fixture(autouse=True)
+def _no_decor(monkeypatch):
+    """Le reazioni («Ma dai!») e le parole del parlato («Guarda,») della regia sono a caso: spente, i test confrontano frasi esatte. Chi le prova le riaccende."""
+    import aria.arbiter as A
+    monkeypatch.setattr(A, "DECORATE", False)
 
 
 # Prove che usano i programmi di supporto del Mac (finti, scritti come script eseguibili con «#!») o che dipendono dal Mac: altrove si saltano.
@@ -66,3 +101,11 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(skip_mac)
         elif item.name in TIMING:
             item.add_marker(skip_timing)
+
+
+@pytest.fixture(autouse=True)
+def _no_routines_by_default(monkeypatch):
+    """Le routine (GIORNO-03) dipendono dall'ora: nelle prove di sempre «buongiorno» e «buonanotte» restano un saluto. Chi le prova le riaccende
+    (cfg["routines"]["attive"] = True) e fissa l'ora."""
+    from aria import chains
+    monkeypatch.setattr(chains, "ROUTINES_DEFAULT", False)

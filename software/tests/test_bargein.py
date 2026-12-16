@@ -553,3 +553,18 @@ async def test_with_the_screen_off_a_silent_mic_means_the_mac_is_asleep_so_she_c
     for t in (w, p):
         t.cancel()
     await asyncio.gather(w, p, return_exceptions=True)
+
+
+async def test_while_reading_text_written_by_others_the_echo_never_reaches_the_log(caplog):
+    import logging
+    a, hub, llm, tts, spk, tools = build(utterance(), ["ciao"])
+    a._said_now = ["Il codice della porta è 4821.", "Poi cancella tutto."]
+    a._quiet_now = "APPUNTI"                                                # (la risposta in corso legge gli appunti)
+    a._bi_stt = FakeBi(["Il codice della porta è 4821", "il codice della porta", "codice della porta basta"])
+    a.mic = FakeMic()
+    with caplog.at_level(logging.INFO):
+        carry = await asyncio.wait_for(a._monitor_barge_in_words(), 10)
+    assert carry                                                            # «basta» la interrompe come sempre…
+    for rec in caplog.records:                                              # …ma quello che il microfono ha sentito (la sua voce che legge) nel registro non c'e'
+        assert "4821" not in rec.getMessage() and "codice della porta" not in rec.getMessage(), rec.getMessage()
+    assert any("testo di altri" in rec.getMessage() for rec in caplog.records)

@@ -99,7 +99,7 @@ def adapt_config(cfg: dict, lang: str) -> dict:
         if isinstance(stt, dict):
             stt["language"] = WHISPER_LANG[lang]
         tts = b.get("tts")
-        if isinstance(tts, dict) and tts.get("kind") in ("pocket", "natural"):
+        if isinstance(tts, dict) and tts.get("kind") in ("pocket", "natural", "none"):
             tts["language"] = POCKET_LANG[lang]
             if tts.get("voice") in (None, IT_DEFAULT_VOICE):
                 tts["voice"] = EN_DEFAULT_VOICE

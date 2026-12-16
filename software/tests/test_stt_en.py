@@ -38,6 +38,6 @@ async def test_apple_stt_is_started_with_the_language(tmp_path):
     p.chmod(p.stat().st_mode | stat.S_IEXEC)
     s = AppleSTT({"helper": str(p)})
     assert s.locale == "en-US"
-    assert await s.transcribe((np.sin(np.linspace(0, 600, 16000)) * 3000).astype(np.int16), 16000) == "--locale en-US"
+    assert await s.transcribe((np.sin(np.linspace(0, 600, 16000)) * 3000).astype(np.int16), 16000) == "--locale en-US --confidence"      # (CONV-08: la sicurezza parola per parola; il programma di prima ignora l'opzione)
     s.close()
     assert AppleSTT({"helper": str(p), "locale": "en-GB"}).locale == "en-GB"

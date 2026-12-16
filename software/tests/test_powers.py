@@ -343,8 +343,8 @@ def test_only_harmless_tools_can_be_started_by_the_chatbot():
 
 
 def test_things_aria_cannot_do_are_said_plainly():
-    for text, kind in (("Chiama la mamma", "call"), ("Manda un messaggio a Marco", "message"), ("Spegni la luce in cucina", "home"), ("Ordina una pizza", "buy"),
-                       ("Puoi accendere la tv?", "home")):
+    for text, kind in (("Chiamami", "call"), ("Manda un whatsapp a Marco", "message"), ("Apri la porta di casa", "home"), ("Ordina una pizza", "buy"),
+                       ("Puoi accendere la tv?", "home")):                                    # (telefonate, SMS e luci ora le fa: test_mac_plus)
         assert detect(text) == ToolCall("NON_SO", kind), text
 
 
@@ -398,8 +398,12 @@ def test_settings_cli_can_switch_powers(tmp_path, monkeypatch):
     monkeypatch.setattr(M, "stt_installed", lambda c: True)
     monkeypatch.setattr(M, "mlx_lm_installed", lambda r: True)
     st = M.status(str(cfg), [])["powers"]
-    assert [p["id"] for p in st] == ["shortcuts", "reminders", "calendar", "music", "apps", "documents", "briefing", "screen_mac", "screen_model", "screen_point", "screen_ax", "voice_natural", "battery_rest"]
-    assert all(p["enabled"] for p in st if not p["id"].startswith("screen") and p["id"] != "voice_natural") and not any(p["enabled"] for p in st if p["id"] in ("screen_mac", "screen_model", "voice_natural"))      # lo schermo e' spento finche' non lo scegli
+    assert [p["id"] for p in st] == ["shortcuts", "reminders", "calendar", "music", "apps", "documents", "briefing", "screen_mac", "screen_model", "screen_point", "screen_ax", "voice_natural", "voice_natural_large", "voice_zonos",
+                                    "battery_rest", "event_alerts", "night_voice", "write_sound", "smart_turn", "live_listen", "calls", "mail", "home", "apps_quit", "clipboard", "spotlight", "print", "press_type", "camera", "reading",
+                                    "extensions"]
+    off = ("screen_mac", "screen_model", "voice_natural", "voice_natural_large", "voice_zonos", "smart_turn", "live_listen", "camera",
+           "extensions")   # lo schermo, la fotocamera, i modelli nuovi (blocco 6) e le estensioni (blocco 8) sono spenti finche' non li scegli
+    assert all(p["enabled"] for p in st if p["id"] not in off) and not any(p["enabled"] for p in st if p["id"] in off)
     assert M.power_set(str(cfg), "music", False)["ok"]
     assert {p["id"]: p["enabled"] for p in M.status(str(cfg), [])["powers"]}["music"] is False
     assert M.main(["power", "music", "on", "--config", str(cfg)]) == 0

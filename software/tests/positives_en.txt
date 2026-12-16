@@ -82,13 +82,13 @@ WIKI|who was Albert Einstein
 WIKI|what is quantum computing
 WIKI|tell me about the Roman Empire
 WIKI|who invented the light bulb
-CERCA|what's the latest news about the economy
+NOTIZIE|what's the latest news about the economy
 CERCA|who won the Champions League
 CERCA|how much does a Tesla cost
 CERCA|search the web for best laptops
 RICORDA|remember that my sister's birthday is in June
 RICORDA|keep in mind that I'm vegetarian
-RICORDA|please remember my wifi password is on the fridge
+POSTO|please remember my wifi password is on the fridge
 MEMORIA|what do you know about me
 LISTA|add bread to the shopping list
 LISTA|put eggs and butter on my shopping list
@@ -111,9 +111,9 @@ BRIEFING|give me my morning briefing
 SCHERMO|where is the Print button
 SCHERMO|I can't find the settings icon
 SCHERMO|what's on my screen
-NON_SO|call my sister
-NON_SO|text Anna that I'm running late
-NON_SO|turn on the living room lights
+CHIAMA|call my sister
+MESSAGGIO|text Anna that I'm running late
+CASA|turn on the living room lights
 NON_SO|order me a pizza
 NON_SO|take a picture
 NON_SO|print this document
@@ -141,3 +141,5 @@ TIMER|tell me when an hour has passed
 CALCOLA|a hundred and fifty divided by six
 CALCOLA|what's the square of nine
 MAPPA|how do I get to Central Park
+POSTO|where did I put my glasses
+POSTO|where is my phone

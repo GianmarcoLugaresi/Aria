@@ -3,7 +3,8 @@
 Messaggi (dict JSON-izzabili):
   {"type": "state", "state": "listening"}                  cambio di stato
   {"type": "level", "level": 0.42}                         livello voce 0..1 (coalescente: se il client e' lento resta solo l'ultimo)
-  {"type": "transcript", "role": "user"|"aria", "text": ..., "final": bool, "id": n?}   sottotitoli (con "id": la stessa frase che cresce parola per parola, a tempo con la voce)
+  {"type": "transcript", "role": "user"|"aria", "text": ..., "final": bool, "id": n?, "full": ...?}   sottotitoli (con "id": la stessa frase che cresce parola per parola,
+                                                           a tempo con la voce; "full": la frase intera, cosi' lo schermo le fa subito il posto giusto e le parole non ballano)
   {"type": "info", ...}                                    altro (voce attuale, silenziato...)
 Comandi in ingresso dal client (WebSocket): {"cmd": "wake"|"stop"|"mute"|"unmute"|"voice", ...}
 """
@@ -64,6 +65,7 @@ class Hub:
         self.level = 0.0
         self.info: dict = {}
         self.prog: dict | None = None                       # barra di avanzamento in corso (per chi si collega a meta')
+        self.hold: Callable[[], float] | None = None        # solo testo: quanti secondi mancano a leggere quello che c'e' sullo schermo (vedi solotesto.py)
         self._subs: list[Subscription] = []
         self._cmd_handlers: list[Callable[[dict], None]] = []
 
@@ -91,17 +93,22 @@ class Hub:
     def set_state(self, state: State) -> None:
         if state != self.state:
             self.state = state
-            self._emit({"type": "state", "state": state.value})
+            msg = {"type": "state", "state": state.value}
+            if self.hold is not None and state == State.IDLE:
+                msg["hold"] = round(max(0.0, self.hold()), 1)                   # (la schermatina aspetta che tu abbia letto, prima di sparire)
+            self._emit(msg)
 
     def set_level(self, level: float) -> None:
         self.level = max(0.0, min(1.0, float(level)))
         self._emit({"type": "level", "level": round(self.level, 3)})
 
-    def transcript(self, role: str, text: str, final: bool = True, sid: int | None = None) -> None:
+    def transcript(self, role: str, text: str, final: bool = True, sid: int | None = None, full: str | None = None) -> None:
         """`sid`: la stessa frase aggiornata man mano che la voce la dice (i sottotitoli «a tempo»): lo schermo sostituisce il testo di quella frase invece di aggiungerne un'altra."""
         msg = {"type": "transcript", "role": role, "text": text, "final": final}
         if sid is not None:
             msg["id"] = sid
+        if full is not None:
+            msg["full"] = full
         self._emit(msg)
 
     def progress(self, label: str, fraction: float | None = None, until: float | None = None, eta: float | None = None) -> None:

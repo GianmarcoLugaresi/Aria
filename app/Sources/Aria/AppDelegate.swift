@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var micDenied = false
     private var problem: String?
     private var ready = false
+    private var speaks = true                                          // «Aria può parlare?»: con «No» risponde solo per iscritto e le voci del menu non servono
     private var paused = false                                         // a batteria con lo schermo spento il backend smette di ascoltare
     private var wakePhrase = "Hey Aria"                                // la frase di attivazione vera: la dice il backend (config.yaml), qui non e' scritta a mano
     private var signalSources: [DispatchSourceSignal] = []
@@ -55,8 +56,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         client.onMessage = { [weak self] in self?.handle($0) }
         client.onConnection = { [weak self] ok in
+            if !ok { self?.state = "idle"; self?.overlay.disconnected() }
             self?.refreshMenu()
-            if !ok { self?.state = "idle" }
         }
         backend.onProblem = { [weak self] p in self?.problem = p; self?.refreshMenu() }
         backend.start()
@@ -68,13 +69,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
                 self?.openSettings()
                 Task { @MainActor in await SettingsWindowController.shared.model.selfTest(spec) }
-            }
-        }
-        if let dir = ProcessInfo.processInfo.environment["ARIA_SNAPSHOT_DIR"] {      // debug: foto periodiche dell'overlay
-            var n = 0
-            Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
-                n += 1
-                self?.overlay.snapshot(to: "\(dir)/overlay_\(n).png")
             }
         }
     }
@@ -176,8 +170,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             voiceMenu.addItem(.separator())
         }
-        let voiceItem = NSMenuItem(title: tr("Voce", "Voice"), action: nil, keyEquivalent: "")
-        voiceItem.submenu = voiceMenu
+        let voiceItem = NSMenuItem(title: speaks ? tr("Voce", "Voice") : tr("Voce: spenta, risponde solo per iscritto", "Voice: off, she answers in writing"), action: nil, keyEquivalent: "")
+        if speaks { voiceItem.submenu = voiceMenu } else { voiceItem.isEnabled = false }
         m.addItem(voiceItem)
 
         let mute = NSMenuItem(title: tr("Silenzia il microfono (niente “\(wakePhrase)”)", "Mute the microphone (no “\(wakePhrase)”)"), action: #selector(toggleMute), keyEquivalent: "")
@@ -212,18 +206,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch state {
         case "listening": return tr("Stato: ti ascolta", "Status: listening")
         case "thinking": return tr("Stato: ci pensa", "Status: thinking")
-        case "speaking": return tr("Stato: sta parlando", "Status: speaking")
+        case "speaking": return speaks ? tr("Stato: sta parlando", "Status: speaking") : tr("Stato: ti risponde", "Status: answering")
         default: return tr("Stato: pronta, di' «\(wakePhrase)»", "Status: ready, say “\(wakePhrase)”")
         }
     }
 
     // MARK: - eventi dal backend
     private func handle(_ m: [String: Any]) {
+        overlay.handle(m)
         if let s = m["state"] as? String, s != state {
             state = s
-            if s == "idle" { overlay.hide() } else { overlay.show() }
+            // `hold` (solo testo): quanti secondi ti servono ancora per leggere la risposta
+            if s == "idle" { overlay.hide(after: max(2.6, ((m["hold"] as? NSNumber)?.doubleValue ?? 0) + 1.2)) } else { overlay.show() }
             refreshMenu()
         }
+        if let v = m["speaks"] as? Bool, v != speaks { speaks = v; refreshMenu() }
         if let v = m["voice"] as? String, v != currentVoice {
             currentVoice = v
             refreshMenu()
@@ -293,7 +290,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// La lingua e' cambiata nelle Impostazioni: scritte nuove (menu, schermatina) e il cervello riparte nella lingua nuova (voce, riconoscimento, carattere).
     private func languageChanged() {
         L10n.reload()
-        overlay.setLanguage(L10n.code)
         ready = false
         currentVoice = ""                                             // le voci della lingua nuova hanno altri nomi: il cervello dira' quella in uso
         MainActor.assumeIsolated { SettingsWindowController.shared.model.voiceGroups = voiceGroups; SettingsWindowController.shared.model.voice = "" }

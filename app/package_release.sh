@@ -29,7 +29,11 @@ BACKEND="$RES/backend"
 say "2/7 Python portatile"
 uv python install cpython-3.12-macos-aarch64 -q
 PYBIN="$(uv python find --managed-python cpython-3.12-macos-aarch64)"
-PYROOT="$(cd "$(dirname "$(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$PYBIN")")/.." && pwd)"
+[ -x "$PYBIN" ] || { echo "Python portatile non trovato (uv python find)."; exit 1; }
+# il percorso vero lo calcola il Python appena trovato: il «python3» del PATH puo' essere un altro (per esempio uno per Intel che non parte)
+PYREAL="$("$PYBIN" -I -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$PYBIN")"
+PYROOT="$(cd "$(dirname "$PYREAL")/.." && pwd)"
+[ -x "$PYROOT/bin/python3.12" ] && [ -d "$PYROOT/lib/python3.12" ] || { echo "Python portatile non valido: $PYROOT"; exit 1; }   # mai copiare una cartella sbagliata
 echo "da: $PYROOT"
 ditto "$PYROOT" "$BACKEND"
 rm -f "$BACKEND/lib/python3.12/EXTERNALLY-MANAGED"
@@ -41,7 +45,7 @@ uv pip install --python "$PY" -q --no-deps -r "$ROOT/app/release-requirements.tx
 say "4/7 Il programma di Aria e i programmi di supporto"
 mkdir -p "$BACKEND/software" "$RES/bin" "$RES/defaults"
 rsync -a --exclude "__pycache__" "$ROOT/software/aria/" "$BACKEND/software/aria/"
-for pair in "aria_apple_stt:aria-apple-stt:-parse-as-library" "aria_vpmic:aria-vpmic:" "aria_apple_ocr:aria-apple-ocr:" "aria_ax:aria-ax:" "aria_pointer:aria-pointer:"; do
+for pair in "aria_apple_stt:aria-apple-stt:-parse-as-library" "aria_vpmic:aria-vpmic:" "aria_apple_ocr:aria-apple-ocr:" "aria_ax:aria-ax:" "aria_pointer:aria-pointer:" "aria_camera:aria-camera:"; do
   src="${pair%%:*}"; rest="${pair#*:}"; bin="${rest%%:*}"; flag="${rest#*:}"
   # shellcheck disable=SC2086
   swiftc $flag -O -target "arm64-apple-macos$MINOS" "$ROOT/software/helpers/$src.swift" -o "$RES/bin/$bin" 2>/dev/null || { echo "Compilazione di $bin non riuscita."; exit 1; }

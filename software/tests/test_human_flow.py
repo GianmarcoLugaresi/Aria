@@ -224,10 +224,10 @@ async def test_a_sentence_with_nothing_to_say_does_not_break_the_voice():
 
 
 async def test_an_action_request_the_rules_do_not_get_is_not_answered_by_the_chatbot():
-    a, hub, script, tts, spk = build_flow(["cancella il promemoria del caffè"], ["Va bene, fatto! Cancellato."])
+    a, hub, script, tts, spk = build_flow(["modifica il promemoria del caffè"], ["Va bene, fatto! Cancellato."])      # (0.5: «cancella il promemoria» ora lo toglie, con conferma)
     await asyncio.wait_for(a.session(), 40)
     assert script.calls == []                                                 # il chatbot non e' stato nemmeno interpellato
-    assert any("non so ancora" in s for s in tts.said) and not any("Cancellato" in s for s in tts.said)
+    assert any("non so farlo" in s for s in tts.said) and not any("Cancellato" in s for s in tts.said)
 
 
 async def test_a_tool_call_invented_by_the_chatbot_is_refused_and_not_claimed():

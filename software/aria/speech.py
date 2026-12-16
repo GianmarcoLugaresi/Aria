@@ -38,13 +38,18 @@ def _below_1000(n: int) -> str:
     return head + tail
 
 
-def num_words(n: int) -> str:
-    """Un intero in parole italiane: 1985 -> «millenovecentottantacinque», 2026 -> «duemilaventisei», 1250000 -> «un milione duecentocinquantamila» (in inglese: speech_en.num_words)."""
-    if i18n.is_en():
+def num_words(n: int, lang: str | None = None) -> str:
+    """Un intero in parole italiane: 1985 -> «millenovecentottantacinque», 2026 -> «duemilaventisei», 1250000 -> «un milione duecentocinquantamila» (in inglese: speech_en.num_words).
+    `lang`: per una frase in un'altra lingua (SAPERE-05/06); di solito la lingua di Aria."""
+    if (lang or i18n.language()) == "en":
         from . import speech_en
         return speech_en.num_words(n)
+    return _num_it(n)
+
+
+def _num_it(n: int) -> str:
     if n < 0:
-        return "meno " + num_words(-n)
+        return "meno " + _num_it(-n)
     if n < 100:
         return _below_100(n)
     if n < 1000:
@@ -56,10 +61,10 @@ def num_words(n: int) -> str:
     if n < 1_000_000_000:
         m, r = divmod(n, 1_000_000)
         head = "un milione" if m == 1 else _below_1000(m) + " milioni"
-        return head + (" " + num_words(r) if r else "")
+        return head + (" " + _num_it(r) if r else "")
     b, r = divmod(n, 1_000_000_000)
     head = "un miliardo" if b == 1 else _below_1000(b) + " miliardi"
-    return head + (" " + num_words(r) if r else "")
+    return head + (" " + _num_it(r) if r else "")
 
 
 def _digits(s: str) -> str:
@@ -70,8 +75,8 @@ def _decimal(whole: str, frac: str) -> str:
     if frac.startswith("0") or len(frac) > 3:
         words = _digits(frac)
     else:
-        words = num_words(int(frac))
-    return f"{num_words(int(whole))} virgola {words}"
+        words = _num_it(int(frac))
+    return f"{_num_it(int(whole))} virgola {words}"
 
 
 _UNITS = [(r"km\s*/\s*h", "chilometri orari"), (r"km", "chilometri"), (r"kg", "chili"), (r"cm", "centimetri"), (r"mm", "millimetri"), (r"ml", "millilitri"),
@@ -83,8 +88,9 @@ _MARKERS = ("beh", "mah", "boh", "dunque", "insomma", "vabbè", "vabbe", "uhm", 
 _MARKER_RE = re.compile(r"(^|[.!?…]\s+)((?:beh|mah|boh|dunque|insomma|vabbè|vabbe|uhm|ehm|eh|ah|oh|bé))\s+(?=[a-zA-ZÀ-ÿ])", re.I)
 
 
-def speechify(text: str) -> str:
-    if i18n.is_en():
+def speechify(text: str, lang: str | None = None) -> str:
+    """Il testo come si dice: numeri, orari, simboli a parole. `lang`: la lingua della frase (una frase in inglese durante la pratica d'inglese); di solito quella di Aria."""
+    if (lang or i18n.language()) == "en":
         from . import speech_en
         return speech_en.speechify(text)
     t = text or ""
@@ -103,21 +109,27 @@ def speechify(text: str) -> str:
         h, mi = int(m.group(2)), int(m.group(3))
         pre = m.group(1) or ""
         art = "" if pre.strip().lower() in ("alle", "le", "ore", "dalle", "fino alle", "verso le", "intorno alle") else "le "
-        h_words = "mezzanotte" if h == 0 and mi == 0 else "mezzogiorno" if h == 12 and mi == 0 else num_words(h)
-        tail = "" if mi == 0 else " e " + ("mezza" if mi == 30 else "un quarto" if mi == 15 else num_words(mi))
+        h_words = "mezzanotte" if h == 0 and mi == 0 else "mezzogiorno" if h == 12 and mi == 0 else _num_it(h)
+        tail = "" if mi == 0 else " e " + ("mezza" if mi == 30 else "un quarto" if mi == 15 else _num_it(mi))
         return f"{pre}{art}{h_words}{tail}"
     t = re.sub(r"(\b(?:alle|dalle|fino alle|verso le|intorno alle|le|ore)\s+)?\b([01]?\d|2[0-3]):([0-5]\d)\b", clock, t, flags=re.I)
     t = re.sub(r"(\b(?:alle|dalle|fino alle|verso le|intorno alle|ore)\s+)\b([01]?\d|2[0-3])\.([0-5]\d)\b(?!\.\d)", clock, t, flags=re.I)       # «alle 18.30» (si scrive anche col punto) non e' «diciotto virgola trenta»
+    def phone(m):                                                                   # «02 2327 2327» -> «zero due, due tre due sette, due tre due sette» (un numero di telefono si detta a cifre)
+        groups = re.split(r"[ .\-]+", m.group(0))
+        if not 7 <= sum(len(g) for g in groups) <= 12:
+            return m.group(0)
+        return ", ".join(_digits(g) for g in groups)
+    t = re.sub(r"(?<![\d.,])[03]\d{1,3}(?:[ .\-]\d{2,8}){1,3}(?![\d]|[.,]\d)", phone, t)
     def version(m):
         parts = m.group(0).split(".")
         if len(parts[0]) <= 3 and all(len(x) == 3 for x in parts[1:]):
             return m.group(0)                                                     # «1.250.000»: sono migliaia (ci pensa la regola piu' sotto)
-        return " punto ".join(num_words(int(x)) for x in parts)
+        return " punto ".join(_num_it(int(x)) for x in parts)
     t = re.sub(r"\b\d+(?:\.\d+){2,}\b", version, t)                                  # versioni: «macOS 27.0.1» -> «ventisette punto zero punto uno»
     t = re.sub(r"\b(\d{1,3})((?:\.\d{3})+),(\d+)\b", lambda m: m.group(1) + m.group(2).replace(".", "") + "," + m.group(3), t)          # «1.250,50» -> «1250,50» (migliaia col punto e decimali con la virgola)
     t = re.sub(r"(\d+(?:[.,]\d+)?)\s*%", lambda m: m.group(1) + " per cento", t)
     t = re.sub(r"\b(\d+)\s*[º°ª]\s*(?=(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre|posto|piano|classificato|anno|capitolo|giorno|turno|secolo)\b)",
-               lambda m: _ORD.get(int(m.group(1)), num_words(int(m.group(1))) + " ") + " ", t, flags=re.I)
+               lambda m: _ORD.get(int(m.group(1)), _num_it(int(m.group(1))) + " ") + " ", t, flags=re.I)
     t = re.sub(r"(\d+(?:[.,]\d+)?)\s*°(?:[CcFf]\b)?", lambda m: m.group(1) + " gradi", t)
     t = re.sub(r"€\s*(\d+(?:[.,]\d+)?)", lambda m: m.group(1) + " euro", t)
     t = re.sub(r"(\d+(?:[.,]\d+)?)\s*€", lambda m: m.group(1) + " euro", t)
@@ -130,10 +142,10 @@ def speechify(text: str) -> str:
     t = re.sub(r"(?<=\d)\s*=\s*(?=\d)", " uguale a ", t)
     t = re.sub(r"\b(\d{1,3})((?:\.\d{3})+)\b(?!,)", lambda m: str(int((m.group(1) + m.group(2)).replace(".", ""))), t)   # 1.250.000
     t = re.sub(r"\b(\d+)[,.](\d+)\b", lambda m: _decimal(m.group(1), m.group(2)), t)
-    t = re.sub(r"\b(\d+)[º°ª]", lambda m: _ORD.get(int(m.group(1)), num_words(int(m.group(1)))), t)
+    t = re.sub(r"\b(\d+)[º°ª]", lambda m: _ORD.get(int(m.group(1)), _num_it(int(m.group(1)))), t)
     def integer(m):
         s = m.group(0)
-        return _digits(s) if len(s) > 9 else num_words(int(s))
+        return _digits(s) if len(s) > 9 else _num_it(int(s))
     t = re.sub(r"\b\d+\b", integer, t)
     t = _MARKER_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}, ", t.strip())            # «Beh dipende» -> «Beh, dipende»
     t = re.sub(r"\s+([,.;:!?…])", r"\1", t)

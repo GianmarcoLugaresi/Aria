@@ -97,6 +97,14 @@ def is_farewell(text: str) -> bool:
     return bool(t) and len(t.split()) <= 7 and bool(_FAREWELL.match(t))
 
 
+_FAREWELL_TIME = re.compile(r"^(?:(?:ok|okay|well|so|maybe|probably)\s+)*later(?:\s+(?:on|today|tonight))?$")
+
+
+def farewell_has_time(text: str) -> bool:
+    """«later» alone is a goodbye, but also the answer to «When will you do it?». «see you later» stays a goodbye: it is said to the listener."""
+    return bool(_FAREWELL_TIME.match(_t(text)))
+
+
 def is_dismissal(text: str) -> bool:
     t = _t(text)
     return bool(t) and len(t.split()) <= 9 and bool(_DISMISS.match(t))
@@ -132,6 +140,166 @@ def is_ack(text: str) -> bool:
 def is_laugh(text: str) -> bool:
     t = _t(text)
     return bool(t) and bool(_LAUGH.match(t))
+
+
+# ---- pre-closings (CONV-12): «okay then», «alright, well», «anyway», «so yeah». They prepare the goodbye: no new topic, no question, a warm close.
+_PC_TOK = r"(?:ok|okay|alright|all right|right|well|good|great|perfect|cool|thanks|thank you|then|anyway|anyways|so yeah|yeah|aria)"
+_PRECLOSE = re.compile(rf"^{_PC_TOK}(?:\s+{_PC_TOK})*$")
+_PC_ACKS = {"ok", "okay", "alright", "all", "right", "well", "good", "great", "perfect", "cool", "thanks", "thank", "yeah"}
+_PC_CLOSERS = {"then", "anyway", "anyways"}
+_OFFER = re.compile(r"\b(?:if you want|if you like|if you d like|i can|i could|want me to|would you like|shall i|should i|let me tell you)\b")
+
+
+def is_preclosing(text: str, prev: str | None = None) -> bool:
+    raw = (text or "").strip()
+    t = _t(text)
+    if not t or raw.endswith("?") or len(t.split()) > 8 or not _PRECLOSE.match(t):
+        return False
+    toks = set(t.split())
+    special = t in ("anyway", "anyways", "so yeah", "yeah anyway") or (len(t.split()) == 2 and t.endswith(" well") and t.split()[0] in _PC_ACKS)
+    if not special and not (_PC_CLOSERS & toks and _PC_ACKS & toks):
+        return False
+    return not ((prev or "").rstrip().endswith("?") or _OFFER.search(_t(prev or "")))
+
+
+PRECLOSE_REPLIES = ["Alright! I'm here if you need me.", "Okay. It was nice chatting.", "Sure. Whenever you want, I'm here.", "Alright{nm}. That was nice."]
+PRECLOSE_NIGHT = ["Alright{nm}. It's getting late, huh.", "Okay. Get some rest, then.", "Alright. I'm here if you need me."]
+PRECLOSE_THANKS = ["You're welcome! Whenever you want, I'm here.", "Anytime. It was nice chatting.", "Of course{nm}. I'm here if you need me."]
+PRECLOSE_DELICATE = ["Alright. I'm staying right here, whenever you want.", "Okay. If you feel like talking some more, I'm here."]
+PRECLOSE_ALL = PRECLOSE_REPLIES + PRECLOSE_NIGHT + PRECLOSE_THANKS + PRECLOSE_DELICATE
+
+
+# ---- interruptions (VOCE-09): «wait», «sorry», «hang on» (or nothing) → she yields: «Sorry, go ahead.»; then «go on», «you were saying?» → she resumes the cut sentence.
+_ATTENTION = re.compile(r"^(?:(?:wait|hold on|hang on|one sec|one second|one moment|just a sec|just a second|just a moment|sorry|excuse me|aria|hey|um|uh|erm|hmm|no|stop stop)\s*)+$")
+_RESUME = re.compile(
+    r"^(?:(?:no|nothing|never mind|nevermind|ok|okay|sorry|yes|yeah|please|sure)\s+)*"
+    r"(?:continue|go on|go ahead|carry on|keep going|you were saying|what were you saying|as you were saying|finish|finish what you were saying|and then|nothing|never mind|nevermind)"
+    r"(?:\s+(?:please|sorry|aria|thanks))*$")
+YIELD_REPLIES = ["Sorry, go ahead.", "Yes, go ahead.", "Go on, I'm listening."]
+YIELD_SORRY = ["No worries, go ahead.", "Oh, not at all. Go ahead."]
+RESUME_PREFIX = ["Right, as I was saying.", "So, as I was saying.", "Okay, as I was saying."]
+
+
+def is_attention(text: str) -> bool:
+    t = _t(text)
+    return bool(t) and len(t.split()) <= 4 and bool(_ATTENTION.match(t))
+
+
+def is_resume(text: str) -> bool:
+    t = _t(text)
+    return bool(t) and len(t.split()) <= 7 and bool(_RESUME.match(t))
+
+
+def yield_reply(text: str = "", last: str | None = None) -> str:
+    return _pick(YIELD_SORRY if re.search(r"\b(?:sorry|excuse)\b", _t(text)) else YIELD_REPLIES, last)
+
+
+def resume_prefix(last: str | None = None) -> str:
+    return _pick(RESUME_PREFIX, last)
+
+
+# ---- repairs (CONV-08): «Sorry, to Corriva?», «What time, sorry?», «You said "set an alarm for seven"?» instead of «can you repeat?»
+_PREPS = {"to", "at", "in", "on", "from", "with", "for", "by", "of", "the", "a", "an", "into", "near", "about"}
+_NUMWORD = re.compile(r"^(?:\d+(?:[.,:]\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|"
+                      r"twenty\w*|thirty\w*|forty\w*|fifty\w*|sixty|noon|midnight|half|quarter)$")
+_TIME_ASK = {"at": "What time, sorry?", "for": "For how long, sorry?", "in": "In how long, sorry?", "by": "By when, sorry?", "around": "What time, sorry?"}
+DOUBT_FORMS = ["Sorry, {x}?", "{X}, you said?"]
+ECHO_FORMS = ["You said \"{t}\"?", "I got \"{t}\": is that right?", "Sorry, \"{t}\", right?"]
+REDO_REPLIES = ["Sorry, tell me again.", "Okay, say it once more.", "Sorry. Could you say it again?"]
+_REPAIR_YES = {"yes", "yeah", "yep", "right", "correct", "exactly", "sure", "ok", "okay", "yup", "indeed", "mhm"}
+_REPAIR_NO = {"no", "nope", "nah"}
+_REPAIR_NOPE = re.compile(r"^(?:no\s+)*(?:not quite|not exactly|not really|that s wrong|that s not right|that is wrong|wrong|you misheard|i didn t say that)$")
+_NOT_FIX = {"stop", "enough", "bye", "thanks", "thank", "okay", "ok", "well", "um", "uh", "hmm", "what", "sorry", "wait", "nothing", "never", "mind", "whatever", "forget", "it",
+            "hey", "aria", "yes", "no", "so", "anyway", "huh", "please", "again", "repeat", "that", "this", "just", "really", "yeah", "right", "sure", "fine", "why", "who",
+            "where", "when", "how", "and", "but", "or", "is", "was", "me", "you", "i", "said", "say"}
+
+
+def doubt_question(prev: str, word: str, last: str | None = None) -> str:
+    p = normalize(prev or "")
+    if _NUMWORD.match(normalize(word)) and p in _TIME_ASK:
+        return _TIME_ASK[p]
+    x = f"{prev} {word}" if p in _PREPS else word
+    return _pick([f.replace("{x}", x).replace("{X}", x[:1].upper() + x[1:]) for f in DOUBT_FORMS], last)
+
+
+def echo_question(text: str, last: str | None = None) -> str:
+    t = re.sub(r"[\s.!?…]+$", "", (text or "").strip())
+    t = t[:1].lower() + t[1:] if t[:2].istitle() and not t.startswith("I ") else t
+    return _pick([f.replace("{t}", t) for f in ECHO_FORMS], last)
+
+
+def redo_reply(last: str | None = None) -> str:
+    return _pick(REDO_REPLIES, last)
+
+
+def _looks_like_fix(raw: str, prev: str, word: str) -> bool:
+    words = _t(raw).split()
+    if not words or len(words) > 5:
+        return False
+    toks = raw.strip(" .,!?;:").split()
+    content = [w for w in words if w not in _PREPS and w not in _NOT_FIX]
+    if not content:
+        return False
+    if word and _NUMWORD.match(normalize(word)):
+        return all(_NUMWORD.match(w) or w in _PREPS or w in ("and", "past", "to", "o", "clock", "am", "pm") for w in words)
+    if len(words) == 1:
+        return len(words[0]) >= 3 or words[0].isdigit()
+    if prev and words[0] == normalize(prev) and len(words) <= 4:
+        return True
+    return words[0] in _PREPS and len(words) == 2 and toks[-1][:1].isupper() and len(content) == 1
+
+
+def repair_answer(text: str, prev: str = "", word: str = "") -> tuple[str | None, str | None]:
+    t = _t(text)
+    words = t.split()
+    if not words:
+        return None, None
+    raw = (text or "").strip()
+    if words[0] in ("uh", "um", "oh") and len(words) > 1 and words[1] in _REPAIR_YES:
+        words, raw = words[1:], re.sub(r"^\W*\w+\W*", "", raw, count=1)
+    if (words[0] in _REPAIR_YES or t.startswith(("that s right", "that is right", "uh huh", "mm hmm"))) and len(words) <= 6:
+        rest = re.sub(r"^(?:(?:yes|yeah|yep|right|correct|exactly|sure|ok|okay|yup|indeed|mhm|that's right|that is right)\b[\s,.!;:]*)+", "", raw, flags=re.I).strip(" .,!?;:")
+        if word and rest and normalize(word) not in normalize(rest) and _looks_like_fix(rest, prev, word):
+            return "fix", rest
+        return "yes", None
+    if _REPAIR_NOPE.match(t):
+        return "no", None
+    if words[0] in _REPAIR_NO:
+        rest = re.sub(r"^(?:(?:no|nope|nah)\b[\s,.!;:]*)+", "", raw, flags=re.I).strip(" .,!?;:")
+        if not rest:
+            return "no", None
+        if not word:
+            return ("fix", rest) if len(rest.split()) <= 8 and not all(w in _NOT_FIX for w in _t(rest).split()) else (None, None)
+        return ("fix", rest) if _looks_like_fix(rest, prev, word) else (None, None)
+    if word and _looks_like_fix(raw, prev, word):
+        return "fix", raw.strip(" .,!?;:")
+    return None, None
+
+
+_TIME_ATTEMPT = re.compile(r"\b(?:at|for|in|by|around)\s*$")
+_REPAIR_ASK = {"What time should I wake you?": "What time, sorry?", "When should I remind you?": "When, sorry?", "For how long, or at what time?": "For how long, sorry?",
+               "When should I put it in the calendar? Tell me the day and, if you like, the time.": "When, sorry? Tell me the day and, if you like, the time.",
+               "How much did you spend?": "How much, sorry?", "How often should I remind you?": "How often, sorry?"}
+
+
+def as_repair(question: str, said: str) -> str:
+    if not _TIME_ATTEMPT.search(_t(said)):
+        return question
+    return _REPAIR_ASK.get(question, question)
+
+
+def preclosing_reply(now: dt.datetime | None = None, name: str | None = None, text: str = "", last: str | None = None, delicate: bool = False) -> str:
+    n = now or dt.datetime.now()
+    nm = f", {name}" if name else ""
+    if delicate:
+        pool = PRECLOSE_DELICATE
+    elif re.search(r"\b(?:thanks|thank you)\b", _t(text)):
+        pool = PRECLOSE_THANKS
+    elif n.hour >= 23 or n.hour < 5:
+        pool = PRECLOSE_NIGHT
+    else:
+        pool = PRECLOSE_REPLIES
+    return _pick([p.replace("{nm}", nm) for p in pool], last)
 
 
 def is_presence_check(text: str) -> bool:
@@ -191,7 +359,13 @@ def farewell_reply(now: dt.datetime | None = None, name: str | None = None, text
     n = now or dt.datetime.now()
     t = _t(text)
     nm = f", {name}" if name else ""
-    if re.search(r"\b(?:good night|goodnight|going to bed|going to sleep|night night)\b", t) or n.hour >= 23 or n.hour < 5:
+    night = bool(re.search(r"\b(?:good night|goodnight|going to bed|going to sleep|night night)\b", t)) or n.hour >= 23 or n.hour < 5
+    m = re.search(r"\b(?:see you|talk to you|talk|catch you)\s+(tomorrow|later|soon|tonight)\b", t)
+    if m:                                                                       # «bye, see you tomorrow» -> «See you tomorrow!»
+        w = m.group(1)
+        pool = ([f"Good night{nm}, see you {w}!", f"See you {w}{nm}, sleep well!"] if night and w != "tonight" else
+                [f"See you {w}{nm}!", f"Bye{nm}, see you {w}!", f"Okay, see you {w}!"])
+    elif night:
         pool = [f"Good night{nm}!", f"Sleep well{nm}.", "Good night, see you tomorrow!", "Sweet dreams!"]
     elif 18 <= n.hour < 23:
         pool = [f"Have a good evening{nm}!", f"Talk to you later{nm}!", "Bye, see you soon!", f"Catch you later{nm}."]

@@ -154,7 +154,7 @@ final class BackendManager {
 /// WebSocket verso il backend: riceve stato/livello/sottotitoli, manda comandi (wake, stop, mute, voice).
 final class BackendClient {
     private var task: URLSessionWebSocketTask?
-    private let url = URL(string: "ws://127.0.0.1:8765")!
+    private let url = URL(string: ProcessInfo.processInfo.environment["ARIA_WS"] ?? "") ?? URL(string: "ws://127.0.0.1:8765")!      // ARIA_WS: prove con un cervello finto
     private(set) var connected = false
     private var closed = false
     var onMessage: (([String: Any]) -> Void)?

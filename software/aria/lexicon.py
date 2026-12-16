@@ -40,24 +40,36 @@ def _dist1(a: str, b: str) -> bool:
 
 
 _TOKEN = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’]*")
+# 0.5 (telefonate, messaggi, compleanni, «cosa ti avevo detto di…»): un nome che SOMIGLIA soltanto al tuo diventa il tuo solo quando ti presenti
+# («mi chiamo Maria», «sono Maria», «ciao Maria,»); altrove («chiama Marco», «il mio capo è Marco», «dov'è Marco?») e' un'altra persona e resta com'e'.
+# Meglio una correzione in meno (innocua) che una sbagliata (chiamerebbe un altro).
+_SELF_INTRO = re.compile(r"(?:\bmi\s+chiamo|(?:^|[.!?,;:]\s*|\bio\s+)sono|\bchiamami|\bil\s+mio\s+nome\s+(?:è|e'|e)|\bciao|\bsalve|\bmy\s+name\s+is|\bcall\s+me|\bi'?m|\bi\s+am|\bhi|\bhello)\W*$", re.I)
+# la tua citta' si corregge solo dove ci va un luogo («a Torina», «il meteo di Torina»), mai dopo «chiama» o «ho visto»
+_PLACE_BEFORE = frozenset(("a", "ad", "di", "da", "in", "per", "verso", "vicino", "presso", "sopra", "sotto", "at", "to", "near", "from", "of", "around"))
 
 
 class Lexicon:
     def __init__(self):
         self.terms: dict[str, str] = {}                 # impronta -> parola giusta
         self.loose: set[str] = set()                    # impronte per cui basta un suono «quasi» uguale (nome e citta' dell'utente); le altre vogliono lo stesso suono
+        self.person: set[str] = set()                   # il nome dell'utente: «quasi» uguale solo quando si presenta (_SELF_INTRO)
+        self.place: set[str] = set()                    # la sua citta': solo dove ci va un luogo (_PLACE_BEFORE), anche a suono uguale
 
-    def add(self, term: str, loose: bool = False) -> None:
+    def add(self, term: str, loose: bool = False, person: bool = False, place: bool = False) -> None:
         for w in _TOKEN.findall(term or ""):
             if len(_fold(w)) >= 4 and w[0].isupper():
                 k = sound_key(w)
                 self.terms.setdefault(k, w)
                 if loose:
                     self.loose.add(k)
+                if person:
+                    self.person.add(k)
+                if place:
+                    self.place.add(k)
 
-    def add_all(self, terms, loose: bool = False) -> None:
+    def add_all(self, terms, loose: bool = False, person: bool = False, place: bool = False) -> None:
         for t in terms:
-            self.add(t, loose)
+            self.add(t, loose, person, place)
 
     def correct(self, text: str) -> str:
         if not self.terms or not text:
@@ -74,10 +86,18 @@ class Lexicon:
             if len(f) < 4 or sound_key(w) in self.terms and self.terms[sound_key(w)] == w:
                 continue
             key = sound_key(w)
+            prev = before.rsplit(None, 1)[-1].lower().strip(".,;:!?«»\"()'’") if before else ""
+            at_place = prev in _PLACE_BEFORE
             hit = self.terms.get(key)
+            if hit is not None and key in self.place and not at_place:
+                hit = None                              # «chiama Luca» con la citta' Lucca: e' una persona
             if hit is None and len(key) >= 5:
                 for k, v in self.terms.items():
                     if k in self.loose and len(k) >= 5 and _dist1(key, k) and k[0] == key[0]:
+                        if k in self.person and not _SELF_INTRO.search(before):
+                            continue                    # «chiama Marco» quando ti chiami Mario: e' un altro, non il tuo nome sentito male
+                        if k in self.place and not at_place:
+                            continue
                         hit = v
                         break
             if hit and hit != w and _fold(hit) != f:

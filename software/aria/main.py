@@ -55,7 +55,7 @@ def _restore_voice(cfg: dict, hub: Hub) -> None:
     if not shown:                                                       # nessuna scelta salvata: il menu segna comunque la voce di fabbrica
         for b in cfg["brains"]:
             t = b.get("tts", {})
-            if t.get("kind") == "pocket" and t.get("voice"):
+            if t.get("kind") in ("pocket", "none") and t.get("voice"):
                 shown = t["voice"]
                 break
     if shown:
@@ -139,6 +139,8 @@ def prefetch(cfg: dict) -> int:
                 print(f"[{name}] voce: Pocket TTS {c.get('language', 'italian')} (primo avvio: download)…", flush=True)
                 obj = make_tts(c)
                 (getattr(obj, "pocket", None) or obj)._load()
+            elif stage == "tts" and kind == "none":
+                print(f"[{name}] voce: spenta, Aria risponde solo per iscritto (nessun download)", flush=True)
             elif stage == "tts" and kind == "say":
                 print(f"[{name}] voce: comando 'say' di macOS (nessun download)", flush=True)
         except Exception as e:                                       # noqa: BLE001
@@ -178,6 +180,8 @@ def factory(stage: str, cfg: dict):
 def build(cfg: dict, config_path: str | None):
     hub = Hub()
     memory = Memory(os.path.join(cfg["data_dir"], "memoria.db")) if cfg["memory"]["enabled"] else None
+    from . import privacy
+    privacy.bind(memory)                                            # modalita' privata: anche le righe del registro perdono le frasi (MEMO-06)
     bases = [os.path.dirname(os.path.abspath(config_path))] if config_path else []
     bases += [os.getcwd(), os.path.join(os.path.dirname(__file__), "..")]
     persona = load_persona_for(cfg, bases, config_path)
@@ -238,11 +242,16 @@ async def run_voice(cfg, config_path, dev: bool, no_display: bool):
         from .vad import make_idle_vad
         aria.idle_vad = make_idle_vad(cfg["vad"]["kind"])              # per aspettare «hey aria» tutto il giorno: lo stesso tipo di rilevatore, ma su un solo thread (batteria)
     aria_ref["a"] = aria
+    tools.on_event = aria.on_event                                  # pomodoro, abitudini, avvisi, sveglia gentile: li dice Aria
+    tools.sync_vocabulary()                                         # le parole insegnate (VOCE-08) suggerite al riconoscimento fin dalla prima frase
     if mode == "stt" and cfg["wake"].get("stt"):
         aria.wake_stt = make_stt(cfg["wake"]["stt"])                  # Whisper piccolo solo per "hey aria"
     _restore_voice(cfg, hub)
+    hub.set_info(speaks=cfg.get("speaks") is not False)                        # «Aria può parlare?»: la schermatina fa piu' posto al testo, il menu spegne le voci
     hub.set_info(ready=False, wake_phrase=cfg["wake"]["phrase"])                # (l'app la mostra nel menu: «Stato: pronta, di' «Hey Aria»»)
     bg = [asyncio.create_task(warmup(router, hub))]                 # (riferimenti tenuti fino alla fine: asyncio da solo li terrebbe solo con riferimenti deboli)
+    if not fake:
+        bg.append(asyncio.create_task(tools.hands_hello()))                     # mouse e tastiera: il permesso c'e'? Solo una riga nel registro
     if os.environ.get("ARIA_PARENT_WATCH"):
         bg.append(asyncio.create_task(watch_parent()))
     tasks = [asyncio.create_task(make_leds(cfg["leds"]).run(hub))]
@@ -274,7 +283,7 @@ async def run_text(cfg, config_path):
         aria.history.append({"role": "user", "content": user})
         msgs = [{"role": "system", "content": aria.sys_prompt}] + aria.history[-12:]
         async for kind, val in aria.reply_events(msgs):
-            print(f"  [{kind}] {val}" if kind != "sentence" else f"aria > {val}")
+            print(f"  [{kind}] {val}" if kind not in ("sentence", "quiet") else f"aria > {val}")
 
 
 def main(argv=None) -> int:
@@ -295,6 +304,8 @@ def main(argv=None) -> int:
     if args.prefetch:
         return 1 if prefetch(cfg) else 0
     logging.basicConfig(level=logging.DEBUG if args.verbose else cfg["log_level"], format="%(asctime)s %(name)s: %(message)s")
+    from . import privacy
+    privacy.install()
     try:
         asyncio.run(run_text(cfg, args.config) if args.text else run_voice(cfg, args.config, args.dev, args.no_display))
     except KeyboardInterrupt:

@@ -20,6 +20,7 @@ _NOT_NAMES = {
     "i", "you", "he", "she", "we", "they", "something", "nothing", "everything", "anything", "someone", "nobody", "right", "wrong", "sure", "maybe", "perhaps", "stressed", "worried",
     "excited", "nervous", "angry", "alone", "late", "early", "done", "finished", "leaving", "coming", "working", "studying", "eating", "sleeping", "waiting", "calling", "talking", "asking",
 }
+_NOT_NAMES |= {"continue", "wait", "go", "ahead", "stop", "repeat", "anyway", "whatever", "enough", "quiet", "listen", "hold", "hang"}
 _NOT_CITIES = _NOT_NAMES | {
     "work", "school", "university", "college", "office", "bed", "bedroom", "kitchen", "town", "city", "country", "countryside", "mountains", "suburbs", "downtown", "center", "centre",
     "apartment", "flat", "house", "dorm", "street", "road", "avenue", "neighborhood", "neighbourhood", "area", "region", "province", "state", "nowhere", "hurry", "trouble", "love",

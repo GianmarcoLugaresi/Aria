@@ -15,7 +15,7 @@ import httpx
 import numpy as np
 
 log = logging.getLogger("aria.router")
-LOCAL_KINDS = {"faster-whisper", "mlx-whisper", "mlx-lm", "piper", "kokoro", "pocket", "say", "apple", "natural"}          # girano nel processo: sempre "raggiungibili"
+LOCAL_KINDS = {"faster-whisper", "mlx-whisper", "mlx-lm", "piper", "kokoro", "pocket", "say", "apple", "natural", "none"}          # girano nel processo: sempre "raggiungibili"
 
 
 class Router:
@@ -104,22 +104,62 @@ class Router:
             break
         raise RuntimeError(f"nessun cervello LLM disponibile ({last})")
 
-    async def transcribe(self, pcm: np.ndarray, sr: int = 16000) -> str:
+    async def transcribe(self, pcm: np.ndarray, sr: int = 16000, lang: str | None = None) -> str:
+        """`lang`: solo per una frase in un'altra lingua (allenamento d'inglese): la lingua di Aria non cambia. Va solo ai motori che la sanno usare."""
+        from .lingua import accepts_lang, foreign
+        lang = foreign(lang)
         last: Exception | None = None
         async for b, stt in self.candidates("stt"):
             try:
+                if lang and accepts_lang(stt.transcribe):
+                    return await stt.transcribe(pcm, sr, lang=lang)
                 return await stt.transcribe(pcm, sr)
             except Exception as e:                             # noqa: BLE001
                 last = e
                 self.fail(b, "stt")
         raise RuntimeError(f"nessun riconoscimento vocale disponibile ({last})")
 
-    async def synthesize(self, text: str) -> tuple[np.ndarray, int]:
+    async def synthesize(self, text: str, lang: str | None = None) -> tuple[np.ndarray, int]:
+        """`lang`: una frase da dire in un'altra lingua. Un motore che non sa cambiare lingua la dice con la sua voce di sempre (si capisce lo stesso)."""
+        from .lingua import accepts_lang, foreign
+        lang = foreign(lang)
         last: Exception | None = None
         async for b, tts in self.candidates("tts"):
             try:
+                if lang and accepts_lang(tts.synthesize):
+                    return await tts.synthesize(text, lang=lang)
                 return await tts.synthesize(text)
             except Exception as e:                             # noqa: BLE001
                 last = e
                 self.fail(b, "tts")
         raise RuntimeError(f"nessuna sintesi vocale disponibile ({last})")
+
+    async def can_hear(self, lang: str) -> bool:
+        """Il riconoscimento che si usera' (il primo raggiungibile) capisce `lang` frase per frase?"""
+        from .lingua import accepts_lang
+        async for _b, stt in self.candidates("stt"):
+            f = getattr(stt, "can_hear", None)
+            return bool(f is not None and accepts_lang(stt.transcribe) and f(lang))
+        return False
+
+    async def can_speak(self, lang: str) -> bool:
+        from .lingua import accepts_lang
+        async for _b, tts in self.candidates("tts"):
+            f = getattr(tts, "can_speak", None)
+            return bool(f is not None and accepts_lang(tts.synthesize) and f(lang))
+        return False
+
+    async def warm(self, lang: str) -> None:
+        """Prepara riconoscimento e voce in `lang` (la prima volta caricano un modello o avviano un programma) mentre Aria dice ancora altro.
+        I due insieme: l'avvio del riconoscimento di Apple (che la prima volta puo' scaricare la lingua) non fa aspettare la voce."""
+        import asyncio
+        jobs = []
+        for stage in ("stt", "tts"):
+            async for _b, obj in self.candidates(stage):
+                f = getattr(obj, "warm_lang", None)
+                if f is not None:
+                    jobs.append(f(lang))
+                break
+        for r in await asyncio.gather(*jobs, return_exceptions=True):
+            if isinstance(r, Exception):
+                log.warning("preparazione della lingua %s: %s", lang, str(r)[:120])

@@ -182,9 +182,9 @@ POS = [
     ("Riassumi il documento del progetto", "RIASSUMI", ["progetto"]),
     ("Apri la cartella", "APRI", []),
     # ---- cose che non sa fare: lo dice chiaro
-    ("Chiama la mamma", "NON_SO", ["call"]),
+    ("Chiama la mamma", "CHIAMA", ["mamma"]),                                  # 0.5: telefona (con conferma)
     ("Puoi mandare un messaggio a Giulia su WhatsApp?", "NON_SO", ["message"]),
-    ("Spegni la luce, per favore.", "NON_SO", ["home"]),
+    ("Spegni la luce, per favore.", "CASA", ["off|luce"]),
     ("Prenota un tavolo per due stasera", "NON_SO", ["buy"]),
     # ---- sveglie a un'ora precisa
     ("Metti una sveglia per le 7:30", "TIMER", ["sveglia"]),

@@ -65,6 +65,18 @@ To remove it: `.\windows\uninstall.ps1`.
 | Questions about the computer (battery, Wi-Fi name, IP, free memory and disk, system version, uptime) | there, read from Windows | |
 | Opening apps and websites, volume, play/pause/next/previous | there (Start menu, media keys; precise volume needs the `pycaw` package) | |
 
+## 0.5 on Windows
+
+0.5 uses the same Python brain, so on Windows what makes sense works. Like everything else in this version, it has **not been tried on a real Windows PC**. See the [release notes](../docs/whats-new-0.5.md).
+
+- **Works** (code that does not depend on the Mac): stopwatch, pomodoro, currency exchange, spoken expenses, habits and medicines, double commands, the new memory ("where did I put…?", birthdays, diary, "earlier you said…", private mode), the conversation improvements, news by topic, step-by-step cooking, games, revision, song workshop, your own commands, extensions (MCP) and Home Assistant. Smart Turn only needs `onnxruntime`, which the Windows backend installs; it stays off by default and is switched on with `powers: {smart_turn: true}`.
+- **There is no Settings window** (there never was): the new pages (what she knows about you, character, how you want answers, your own commands, Home Assistant, backup, extensions) are Mac-only. On Windows powers are switched in `config.yaml` with a `powers:` section, for example `powers: {extensions: true}`. Open the file from the tray menu item **"Open the configuration"**.
+- **Home Assistant** works here too: in `config.yaml` uncomment the `homeassistant:` line (there is a commented example under `tools:`, in `windows/config.windows.yaml`) and put in your address; the token (alone, nothing else) goes in the file `%USERPROFILE%\.aria\homeassistant_token`. Lights, plugs and scenes only.
+- **Mac-only, as in 0.4**: calls, messages, Mail, closing apps, printing, Spotlight search, clipboard, typing and clicking, camera, moving Calendar events, Shortcuts. If you ask, she answers as before (for example "I can't make phone calls… I can remind you"): nothing breaks.
+- **"Read me this article"** on Windows cannot see the page open in the browser; news and EPUB books in your folder work. The radio opens in the default program.
+- **Not verified on Windows**: metronome, tuner, English practice and interpreter depend on the microphone and the speech recogniser and need checking on a real PC.
+- **Do not apply on Windows**: the new voices (large natural voice, ZONOS3-Mini), live listening (it uses Apple's speech recognition).
+
 ## How it is made
 
 ```

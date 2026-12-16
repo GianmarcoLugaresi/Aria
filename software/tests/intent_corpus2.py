@@ -175,11 +175,11 @@ POS2 = [
     ("Cosa sai di me?", {"MEMORIA"}, []),
     ("Ti ricordi come mi chiamo?", {"MEMORIA"}, []),
     # ---- cose che NON sa fare (devono dirlo)
-    ("Chiama mia madre", {"NON_SO"}, []),
-    ("Telefona a Marco", {"NON_SO"}, []),
-    ("Manda un messaggio a Luca dicendo che arrivo tardi", {"NON_SO"}, []),
+    ("Chiama mia madre", {"CHIAMA"}, ["madre"]),                              # 0.5: le funzioni del Mac
+    ("Telefona a Marco", {"CHIAMA"}, ["marco"]),
+    ("Manda un messaggio a Luca dicendo che arrivo tardi", {"MESSAGGIO"}, ["luca|arrivo tardi"]),
     ("Invia una mail al capo", {"NON_SO"}, []),
-    ("Accendi la luce del salotto", {"NON_SO"}, []),
+    ("Accendi la luce del salotto", {"CASA"}, ["on|", "salotto"]),
     ("Spegni il televisore", {"NON_SO"}, []),
     ("Ordina una pizza margherita", {"NON_SO"}, []),
     ("Prenota un tavolo per due stasera", {"NON_SO"}, []),

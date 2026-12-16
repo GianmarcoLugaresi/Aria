@@ -114,18 +114,22 @@ def _sources_md(refs: list) -> str:
     return "\n".join(out)
 
 
-async def _public_https(url: str) -> bool:
-    """True se l'indirizzo e' https e il nome porta a un indirizzo pubblico (mai il Mac stesso, la rete di casa o indirizzi speciali)."""
+async def _public_https(url: str, schemes: tuple[str, ...] = ("https",)) -> bool:
+    """True se l'indirizzo e' https e il nome porta a un indirizzo pubblico (mai il Mac stesso, la rete di casa o indirizzi speciali).
+    `schemes=("http", "https")` per gli indirizzi delle radio e dei podcast (blocco 5), che spesso sono ancora http: il controllo dell'host e' lo stesso."""
     import asyncio
     import ipaddress
     import socket
     from urllib.parse import urlparse
     u = urlparse(url or "")
-    host = (u.hostname or "").lower()
-    if u.scheme != "https" or not host or "." not in host or re.fullmatch(r"[\d.]+|\[?[0-9a-f:]+\]?|.*\.(?:local|internal|lan|home|localhost)", host) or host == "localhost":
+    try:
+        host, port = (u.hostname or "").lower(), u.port
+    except ValueError:                                                                 # «http://x:porta-storta»
+        return False
+    if u.scheme not in schemes or not host or "." not in host or re.fullmatch(r"[\d.]+|\[?[0-9a-f:]+\]?|.*\.(?:local|internal|lan|home|localhost)", host) or host == "localhost":
         return False
     try:
-        infos = await asyncio.get_running_loop().run_in_executor(None, lambda: socket.getaddrinfo(host, u.port or 443, proto=socket.IPPROTO_TCP))
+        infos = await asyncio.get_running_loop().run_in_executor(None, lambda: socket.getaddrinfo(host, port or (443 if u.scheme == "https" else 80), proto=socket.IPPROTO_TCP))
     except OSError:
         return False
     for info in infos:
@@ -501,7 +505,10 @@ class FileTools:
         ws = self._ws()
         if ws is None:
             return _no_workspace()
-        if sys.platform == "darwin":
+        from .macos import real_mac_blocked
+        if real_mac_blocked(["open", ws.root]):
+            pass                                                                       # (durante le prove non si apre niente di vero)
+        elif sys.platform == "darwin":
             subprocess.run(["open", ws.root], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         elif sys.platform == "win32":
             os.startfile(ws.root)                                                      # type: ignore[attr-defined]

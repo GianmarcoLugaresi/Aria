@@ -6,7 +6,6 @@ Qui si guarda cosa e' appena successo (la sua frase, le ultime risposte di Aria)
 from __future__ import annotations
 
 import datetime as dt
-import random
 import re
 import zlib
 
@@ -16,7 +15,10 @@ from .textutil import normalize
 _MOODS: list[tuple[str, re.Pattern, str]] = [
     ("malato", re.compile(r"\b(?:headache|stomach ache|stomachache|sore throat|toothache|back pain|backache|fever|a cold|the flu|flu|cough|i m sick|i am sick|i feel sick|i feel ill|i m ill|nausea|nauseous|it hurts|feeling unwell)\b"),
      "They are not feeling well physically: be caring and brief, with one kind thought. No diagnoses."),
-    ("triste", re.compile(r"\b(?:sad|down today|feeling down|i feel down|depressed|i m crying|i am crying|i cry|i miss (?:\w+ ){0,2}(?:so much|a lot|home)|miss home|homesick|lonely|i feel alone|i m alone|loneliness|feel empty|feeling empty|heartbroken)\b"),
+    ("solo", re.compile(r"\b(?:lonely|i feel (?:so |really |a bit )?alone|loneliness|i have no one(?: to talk to)?|i ve got no one|no one to talk to|nobody to talk to|i haven t seen anyone (?:in|for) (?:days|weeks|months))\b|"
+                        r"\bi m (?:all |so )?alone(?:\s+(?:at home|tonight|again|here|all day))?\s*$"),
+     "They feel lonely: keep them company. Chat warmly about simple things, respond to what they say and take an interest in their stuff. No advice (\"go out\", \"call a friend\") and no therapist questions about how they feel."),
+    ("triste", re.compile(r"\b(?:sad|down today|feeling down|i feel down|depressed|i m crying|i am crying|i cry|i miss (?:\w+ ){0,2}(?:so much|a lot|home)|miss home|homesick|feel empty|feeling empty|heartbroken)\b"),
      "Their spirits are low: slow down, listen, one warm and true sentence. Don't make light of it and don't give advice unless asked."),
     ("arrabbiato", re.compile(r"\b(?:angry|furious|pissed off|so mad|i m mad|i am mad|infuriating|fed up|sick of|can t stand|cannot stand|annoyed|irritated|made me mad|drives me crazy|livid|hate it when)\b"),
      "They are carrying anger: stay on their side, calmly, in two sentences; agree where you can, no sermons and no \"but\"."),
@@ -102,7 +104,7 @@ def _gender_note(gender: str | None) -> str:
             else "You don't know whether they are a man or a woman: avoid words that would say so.")
 
 
-def turn_hint(history: list[dict], user_text: str, gender: str | None = None, examples: bool = True, turn: "rhythm.Turn | None" = None) -> str:
+def turn_hint(history: list[dict], user_text: str, gender: str | None = None, examples: bool = True, turn: "rhythm.Turn | None" = None, delicate: bool = False) -> str:
     """Poche righe per QUESTO turno, da aggiungere in fondo al prompt di sistema (con due esempi del tono giusto per la situazione)."""
     notes: list[str] = []
     words = len(user_text.split())
@@ -137,24 +139,15 @@ def turn_hint(history: list[dict], user_text: str, gender: str | None = None, ex
     from . import dialog
     if dialog.is_ack(user_text):
         notes.append("They only answered \"okay\": don't push, one short warm sentence, no new questions.")
-    prev = _assistant_texts(history)
-    recent = prev[-3:]
-    if turn:
-        pass                                                                       # la regola sulle domande e' gia' dentro la mossa
-    elif recent and ends_with_question(recent[-1]):
-        notes.append("In your previous answer you asked a question: this time do NOT ask one, close with a statement or a thought of your own.")
-    elif len(recent) >= 2 and sum(ends_with_question(r) for r in recent) >= 2:
-        notes.append("You have asked too many questions in a row: no question in this answer.")
+    prev = _assistant_texts(history)                                               # (le domande hanno una regola sola: quella della regia, arbiter.py)
     openers = [w for w in (_first_word(r) for r in prev[-2:]) if w]
     if openers:
         notes.append("Don't start with " + " or with ".join(f"\"{w}\"" for w in dict.fromkeys(openers)) + ": change how you begin.")
-    if mood not in ("triste", "malato", "arrabbiato", "ansioso", "insonnia") and not turn and random.random() < 0.25:
-        notes.append("If it comes naturally, start with a small filler (\"" + random.choice(["ah", "oh", "well", "hmm", "right", "come on", "huh"]) + "\") instead of just any word.")
     notes.append(_gender_note(gender))
     out = "For this answer: " + " ".join(notes)
     if examples:
         from . import examples as ex
-        shown = ex.render(ex.pick_mode(turn.shots) if turn else ex.pick(user_text, mood))
+        shown = ex.render(ex.pick_mode(turn.shots) if turn else ex.pick(user_text, mood or ("triste" if delicate else None)))
         if shown:
             out += "\n" + shown
     return out
@@ -237,6 +230,11 @@ _CLAIM_BARE = re.compile(r"(?:^|[.!?]\s+)(?:done|all set|all done|there you go)\
                          r"\bi(?:'ve| have|'m| am)? (?:just |already )?(?:texted|messaged|emailed|ordered|booked|opened|launched|muted|paused|silenced|lowered|raised)\b(?!\s+(?:with|up|by|to)\b)|"
                          r"\bi(?:'ve| have)? (?:just |already )?(?:turned|switched) (?:on|off|up|down|the)\b|\bi(?:'ve| have)? (?:just |already )?called (?:your|him|her|them|my)\b|"
                          r"\bi(?:'m| am) (?:pointing|highlighting|marking)\b|\bi(?:'m| am) (?:opening|launching)\b[^.!?]{0,30}\bnow\b", re.I)
+# CONV-14: Aria never pretends to be a person («I'm a real person too», «when I was little», «my mom used to say…», «I'm not an AI»)
+_HUMAN_CLAIM = re.compile(r"(?<!not )(?<!n't )\bi(?:'m| am)\s+(?:also\s+|too\s+)?(?:a\s+(?:real\s+)?(?:person|human(?:\s+being)?)|human|flesh\s+and\s+blood)\b|"
+                          r"\bi(?:'m| am)\s+not\s+(?:an?\s+)?(?:ai|artificial\s+intelligence|robot|program|machine|computer|virtual\s+assistant|bot)\b|"
+                          r"\bwhen\s+i\s+was\s+(?:little|a\s+(?:kid|child|girl|teenager))\b|\bas\s+a\s+(?:kid|child|little\s+girl)\b|"
+                          r"\bmy\s+(?:mom|mum|mother|dad|father|grandma|grandmother|grandpa|grandfather|sister|brother|husband|boyfriend|family|parents)\b", re.I)
 _FACT_PUSH = re.compile(r"\b(?:did you know|fun fact|here(?:'s| is) a fun fact|let me tell you something|something interesting)\b", re.I)
 _WANTS_FACTS = re.compile(r"\b(?:curious|tell me|tell me something|did you know|something weird|something i don t know|interesting fact|fun fact|the others|explain|what is|what s|how does|why)\b")
 
@@ -258,7 +256,7 @@ def drop_fabrications(chunk: str, user_text: str) -> str:
     for sent in re.split(r"(?<=[.!?…])\s+", chunk.strip()):
         if not sent:
             continue
-        if _FABRICATED.search(sent) or has_false_claim(sent) or (not keep_facts and _FACT_PUSH.search(sent)):
+        if _FABRICATED.search(sent) or has_false_claim(sent) or _HUMAN_CLAIM.search(sent) or (not keep_facts and _FACT_PUSH.search(sent)):
             continue
         out.append(sent)
     return " ".join(out)

@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 
 from . import i18n
 from . import profiles as P
+from .macos import helper_blocked, real_mac_blocked
 from .textutil import normalize
 from .voicecheck import _near
 
@@ -37,14 +38,22 @@ SCREENCAPTURE = "/usr/sbin/screencapture"
 SCREEN_OFF = ("Non guardo lo schermo: l'ho lasciato spento. Puoi attivarlo nelle Impostazioni di Aria, in «Cosa può fare Aria sul tuo Mac»: "
               "scegli se leggerlo con l'OCR del Mac o con un modello che vede.")
 NO_PERMISSION = ("Per guardare lo schermo mi serve il permesso «Registrazione schermo». Ti ho aperto le Impostazioni di Sistema: attiva Aria nell'elenco, "
-                 "o premi il più e aggiungila, e poi riprova.")
+                 "o premi il più e aggiungila, e poi riprova. Se risulta già attiva, è la voce di una versione vecchia: selezionala, premi il meno per toglierla "
+                 "e poi aggiungila di nuovo.")
+NO_PERMISSION_RESET = ("Per guardare lo schermo mi serve il permesso «Registrazione schermo». Ti ho aperto le Impostazioni di Sistema: accendi Aria nell'elenco, "
+                       "o premi il più e aggiungila, e poi riprova. Se prima risultava già accesa, era la voce di una versione vecchia che macOS non "
+                       "riconosceva più: l'ho tolta io, adesso va riaccesa.")
 NO_PERMISSION_AGAIN = ("macOS mi dice ancora che non ho il permesso «Registrazione schermo». Se nell'elenco Aria risulta già attiva, quella è la voce di una versione "
                        "vecchia dell'app: dopo un aggiornamento macOS non la riconosce più, e spegnerla e riaccenderla non basta. Nelle Impostazioni selezionala, premi il meno "
                        "per toglierla, poi chiedimi di nuovo di guardare lo schermo e consenti. Se macOS te lo chiede, esci da Aria e riaprila.")
 SCREEN_OFF_EN = ("I'm not looking at the screen: I've left it switched off. You can turn it on in Aria's Settings, under \"What Aria can do on your Mac\": "
                  "choose whether to read it with the Mac's OCR or with a model that can see.")
 NO_PERMISSION_EN = ("To look at the screen I need the \"Screen Recording\" permission. I've opened System Settings for you: switch Aria on in the list, "
-                    "or press the plus and add it, and then try again.")
+                    "or press the plus and add it, and then try again. If it already shows as switched on, that's the entry of an older version: select it, "
+                    "press the minus to remove it and then add it again.")
+NO_PERMISSION_RESET_EN = ("To look at the screen I need the \"Screen Recording\" permission. I've opened System Settings for you: switch Aria on in the list, "
+                          "or press the plus and add it, and then try again. If it already showed as switched on, that was the entry of an older version "
+                          "that macOS no longer recognised: I removed it, so it needs switching on again.")
 NO_PERMISSION_AGAIN_EN = ("macOS still tells me I don't have the \"Screen Recording\" permission. If Aria already shows as switched on in the list, that's the entry of an older version "
                           "of the app: after an update macOS no longer recognises it, and switching it off and on is not enough. In Settings select it, press the minus "
                           "to remove it, then ask me to look at the screen again and allow it. If macOS asks you to, quit Aria and open it again.")
@@ -257,6 +266,8 @@ class AppleOCR:
         if not self.available():
             raise RuntimeError(i18n.pick(NO_OCR_HELPER, NO_OCR_HELPER_EN))
         self.pending = 0
+        if helper_blocked([self.helper]):
+            raise RuntimeError("(prova) programma vero bloccato")
         self.proc = await asyncio.create_subprocess_exec(self.helper, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, limit=STREAM_LIMIT)
         line = await asyncio.wait_for(self.proc.stdout.readline(), 30)
         if line.decode("utf-8", "ignore").strip() != "READY":
@@ -348,6 +359,8 @@ class AXProbe:
         if self.proc and self.proc.returncode is None:
             return
         self.pending = 0
+        if helper_blocked([self.helper]):
+            raise RuntimeError("(prova) programma vero bloccato")
         self.proc = await asyncio.create_subprocess_exec(self.helper, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, limit=STREAM_LIMIT)
         line = await asyncio.wait_for(self.proc.stdout.readline(), 15)
         if line.decode("utf-8", "ignore").strip() != "READY":
@@ -437,10 +450,21 @@ def describe_ax(matches: list[tuple[float, Line]]) -> str:
 
 async def capture(timeout: float = 10.0) -> str:
     """Una foto dello schermo principale in un file temporaneo (chi la chiama lo cancella)."""
+    return await _shoot(["-m"], timeout)
+
+
+async def capture_window(window_id: int, timeout: float = 8.0) -> str:
+    """Una foto di una finestra sola, quella con quel numero: niente altro di quello che c'e' sullo schermo. Senza ombra, cosi' coincide col suo riquadro."""
+    return await _shoot(["-o", "-l", str(int(window_id))], timeout)
+
+
+async def _shoot(what: list[str], timeout: float) -> str:
     fd, path = tempfile.mkstemp(suffix=".png", prefix="aria_screen_")
     os.close(fd)
     try:
-        proc = await asyncio.create_subprocess_exec(SCREENCAPTURE, "-x", "-t", "png", "-m", path, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+        if helper_blocked([SCREENCAPTURE, "-x", path]):
+            raise RuntimeError("(prova) cattura vera dello schermo bloccata")
+        proc = await asyncio.create_subprocess_exec(SCREENCAPTURE, "-x", "-t", "png", *what, path, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
         await asyncio.wait_for(proc.wait(), timeout)
         if proc.returncode != 0 or os.path.getsize(path) < 1000:
             raise RuntimeError("non sono riuscita a catturare lo schermo")
@@ -453,9 +477,29 @@ async def capture(timeout: float = 10.0) -> str:
         raise
 
 
+async def _reset_screen_permission(bundle_id: str) -> bool:
+    """Toglie da «Registrazione schermo» la voce di Aria (solo la sua: `tccutil reset ScreenCapture <id>`, senza password). Serve dopo un
+    aggiornamento: macOS lascia nell'elenco la voce della versione vecchia, accesa, ma non la riconosce piu' (firma diversa). True se riuscito."""
+    return await _reset_permission("ScreenCapture", bundle_id)
+
+
+async def _reset_permission(service: str, bundle_id: str) -> bool:
+    argv = ["/usr/bin/tccutil", "reset", service, bundle_id]
+    if real_mac_blocked(argv):
+        return False
+    try:
+        proc = await asyncio.create_subprocess_exec(*argv, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+        return await asyncio.wait_for(proc.wait(), 10) == 0
+    except Exception as e:                                                # noqa: BLE001
+        log.info("non riesco a togliere la voce vecchia del permesso: %s", e)
+        return False
+
+
 async def _open_privacy_pane() -> None:
     """Apre in Impostazioni di Sistema il pannello «Registrazione schermo»: macOS non sempre mostra da solo la finestra del permesso. Succede solo quando il permesso manca."""
     try:
+        if helper_blocked(["/usr/bin/open", PRIVACY_PANE]):
+            return
         await asyncio.create_subprocess_exec("/usr/bin/open", PRIVACY_PANE, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
     except Exception as e:                                                # noqa: BLE001
         log.info("non riesco ad aprire le Impostazioni di Sistema: %s", e)
@@ -469,6 +513,8 @@ async def point_at(lines: list[Line], seconds: float = 6.0, helper: str | None =
         return False
     boxes = [f"{l.x:.4f},{l.y:.4f},{l.w:.4f},{l.h:.4f}" for l in lines[:3]]
     try:
+        if helper_blocked([path]):
+            return False
         proc = await asyncio.create_subprocess_exec(path, "--seconds", str(seconds), *boxes, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
         asyncio.ensure_future(proc.wait())                                 # niente processi zombie
         return True
@@ -627,6 +673,7 @@ class ScreenTools:
         if not ok:
             import time as _time
             again = _time.monotonic() - getattr(self, "_perm_asked_at", -1e9) < 3600           # gia' chiesto da poco: l'utente dice che e' attivo, ma macOS non lo riconosce
+            reset = False if again else await self._reset_stale_screen_entry()    # prima la voce vecchia via, poi la richiesta ne crea una giusta
             try:
                 await helper.permission(ask=True)                          # macOS dovrebbe mostrare la finestra del permesso (dal vivo non l'ha fatto: per questo apre anche il pannello)
             except Exception:                                             # noqa: BLE001
@@ -634,7 +681,9 @@ class ScreenTools:
             getattr(helper, "close", lambda: None)()                      # il prossimo controllo lo fa un processo nuovo: il permesso dato nel frattempo si vede subito
             self._perm_asked_at = _time.monotonic()
             await _open_privacy_pane()
-            return i18n.pick(NO_PERMISSION_AGAIN, NO_PERMISSION_AGAIN_EN) if again else i18n.pick(NO_PERMISSION, NO_PERMISSION_EN)
+            if again:
+                return i18n.pick(NO_PERMISSION_AGAIN, NO_PERMISSION_AGAIN_EN)
+            return i18n.pick(NO_PERMISSION_RESET, NO_PERMISSION_RESET_EN) if reset else i18n.pick(NO_PERMISSION, NO_PERMISSION_EN)
         path = await capture()
         try:
             return await (self._schermo_mac if engine == "mac" else self._schermo_model)(mode, text, path)
@@ -643,6 +692,48 @@ class ScreenTools:
                 os.remove(path)
             except OSError:
                 pass
+
+    async def _reset_stale_screen_entry(self) -> bool:
+        """Una volta sola per ogni versione installata dell'app (l'impronta e' dimensione e data del suo programma): se il permesso manca, toglie la
+        voce di Aria da «Registrazione schermo», cosi' la richiesta che segue ne crea una che macOS riconosce. Mai di nuovo con la stessa versione:
+        un permesso appena dato che chiede di riaprire Aria non va cancellato. Solo se l'app ha detto chi e' (ARIA_APP_BUNDLE_ID, ARIA_APP_EXE)."""
+        return await self._reset_stale_entry("Registrazione schermo", ".permesso-schermo", "_screen_reset_stamp", _reset_screen_permission)
+
+    async def _reset_stale_entry(self, quale: str, nome: str, ricordo: str, togli) -> bool:
+        """Lo stesso per un permesso qualsiasi: `nome` = il file che ricorda per quale versione l'ha gia' fatto, `togli` = la funzione che toglie la voce."""
+        bid = os.environ.get("ARIA_APP_BUNDLE_ID", "").strip()
+        exe = os.environ.get("ARIA_APP_EXE", "").strip()
+        if sys.platform != "darwin" or not exe or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,150}", bid):
+            return False
+        try:
+            st = os.stat(exe)
+        except OSError:
+            return False
+        stamp = f"{bid} {st.st_size} {int(st.st_mtime)}"
+        cfg_path = self.cfg.get("_config_path")
+        marker = os.path.join(os.path.dirname(cfg_path), nome) if cfg_path else None
+        if getattr(self, ricordo, None) == stamp:
+            return False
+        if marker:
+            try:
+                with open(marker, encoding="utf-8") as f:
+                    if f.read().strip() == stamp:
+                        setattr(self, ricordo, stamp)
+                        return False
+            except OSError:
+                pass
+        setattr(self, ricordo, stamp)                                         # una volta sola, anche se il comando non riesce
+        ok = await togli(bid)
+        log.info("permesso %s: voce vecchia %s", quale, "tolta" if ok else "non tolta")
+        if marker and not (self.memory and self.memory.private):              # modalita' privata: niente file nuovi, vale solo finche' Aria resta aperta
+            try:
+                tmp = marker + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.write(stamp + "\n")
+                os.replace(tmp, marker)
+            except OSError as e:
+                log.info("non riesco a segnare la pulizia del permesso: %s", e)
+        return ok
 
     async def _ax_permission_hint(self) -> str:
         """Se non trova un pulsante e l'Accessibilita' non e' concessa, lo dice (e la chiede a macOS): con quella le icone senza scritta si trovano con precisione."""

@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import logging
+import os
 import random
 import re
 import sys
@@ -246,7 +247,7 @@ def _day_name(d: dt.date) -> str:
 NON_SO_EN = {
     "call": ["I can't make phone calls, I'm sorry. I can set you a reminder to call someone, though: tell me when.", "Phone calls aren't really my thing, sadly. If you like, I'll remind you to call."],
     "message": ["I can't send messages. If you need one, I'll write the text and you paste it in.", "I can't send messages, I'm sorry. I can write you the text, though."],
-    "home": ["I don't control lights or smart-home devices for now, I'm sorry.", "I'm not connected to your home: for the lights you'll have to do it yourself, for now."],
+    "home": ["I don't control doors, locks, blinds or heating. Lights and plugs yes, if you connect Home Assistant."],          # (0.5: anche fuori dal Mac, dal file di configurazione)
     "buy": ["I can't order or book things. I can search the web for you or open the website, if you like.", "I don't handle purchases or bookings for now. I'll open the website, if you want."],
     "inbox": ["I don't read emails or messages for now: I have no access to your mail. I can open the app for you, if you like."],
     "print": ["I can't print. I can read you the text or prepare a document, and you print it."],
@@ -254,13 +255,31 @@ NON_SO_EN = {
     "system": ["I don't control the Mac's settings, like wifi, bluetooth, brightness or restarting, for now. I can only turn the volume up and down."],
     "media": ["I can't take photos, videos or recordings, for now."],
     "share": ["I can't share or publish things, I'm sorry. If you like, I'll prepare the text for you."],
-    "files": ["I can't move, copy or delete files: I can only write new files in the Aria folder, and I never touch the ones already there."],
+    "files": ["I can't move, copy or delete files: in the Aria folder I write new files, and of the existing ones I only change the lists I made, after keeping a copy."],
     "app": ["I can't close apps, for now. I can open them, though."],
     "money": ["I don't do payments or transfers: I'd rather you handled that yourself."],
-    "stopwatch": ["I don't have a stopwatch that counts up. I can set you a timer that alerts you after a while: just tell me how long."],
+    "stopwatch": ["For the stopwatch say \"start the stopwatch\", and \"stop the stopwatch\" when you're done."],
     "bookmark": ["I don't manage browser bookmarks. I can open the site for you or note the address down, though."],
-    "speed": ["I can't change how fast I talk for now. If you like, I can say things more briefly, or repeat them."],
-    "listremove": ["I can't remove items from lists: I can only add to the end, so I don't mess up your files. You can remove them by opening the folder, if you like."],
+    "speed": ["Say \"talk slower\" or \"talk faster\" and I'll change my speed."],
+    "listremove": ["I didn't get what to remove: tell me, for example, \"remove milk from the shopping list\"."],
+    "reminder_move": ["I can't move a reminder. I can remove it (I mark it as done) and you tell me the new one: for example \"remove the dentist reminder\", then \"remind me about the dentist tomorrow at 10\"."],
+}
+
+# 0.5, blocco 4: sul Mac queste cose ora (in parte) le fa. Quello che resta fuori dice COME chiederle, o perche' no (porte, serrature, WhatsApp, riavvio).
+NON_SO_MAC = {
+    "call": ("Telefono con l'iPhone collegato al Mac: dimmi «chiama» e il nome come è salvato nei tuoi Contatti, per esempio «chiama Marco». Se invece vuoi che ti ricordi di chiamare qualcuno, dimmi quando.",
+             "I make calls through the iPhone connected to the Mac: say \"call\" and the name as it's saved in your Contacts, for example \"call Mark\". If you'd rather I reminded you to call someone, tell me when."),
+    "message": ("WhatsApp, Telegram e le mail non li mando. Con l'iPhone collegato al Mac mando SMS e iMessage: dimmi per esempio «manda un messaggio a Marco: arrivo tra dieci minuti».",
+                "I don't send WhatsApp, Telegram or emails. Through the iPhone connected to the Mac I send texts and iMessages: say for example \"send a message to Mark: I'll be there in ten minutes\"."),
+    "home": ("Porte, serrature, tapparelle e riscaldamento non li comando: quelli li fai tu dall'app Casa. Luci e prese sì, con le tue Scorciatoie o con Home Assistant.",
+             "I don't control doors, locks, blinds or heating: you do those from the Home app. Lights and plugs yes, with your Shortcuts or Home Assistant."),
+    "inbox": ("I messaggi e le chat non li leggo. Le mail sì: chiedimi «ho mail nuove?».", "I don't read messages or chats. Emails yes: ask me \"do I have new emails?\"."),
+    "print": ("Quello che hai aperto lo stampi con Cmd+P. Io stampo i file della cartella di Aria: dimmi per esempio «stampa la ricetta».",
+              "To print what you have open, press Cmd+P. I print the files in Aria's folder: say for example \"print the recipe\"."),
+    "system": ("Riavviare, spegnere o bloccare il Mac lo fai tu dal menu Apple. Per le impostazioni ti apro il pannello giusto e ti dico cosa fare: chiedimi per esempio «come cambio rete wifi?».",
+               "Restarting, shutting down or locking the Mac is yours to do, from the Apple menu. For settings I open the right pane and tell you what to do: ask me for example \"how do I change Wi-Fi network?\"."),
+    "app": ("Le singole finestre non le chiudo, e per un'app bloccata premi Opzione, Cmd ed Esc insieme. Un'app intera la chiudo se mi dici «chiudi» e il nome, per esempio «chiudi Safari».",
+            "I don't close single windows, and for a frozen app press Option, Cmd and Esc together. I close a whole app if you say \"close\" and its name, for example \"close Safari\"."),
 }
 
 
@@ -398,6 +417,8 @@ class PowerTools:
         w = parse_when(arg or ("today" if en else "oggi"), now)
         day = w.dt.date() if w else now.date()
         events = await self._events_of(day)
+        if day == now.date() and hasattr(self, "arm_alerts"):
+            self.arm_alerts(events)                                              # «cosa ho oggi?»: e intanto gli avvisi «tra dieci minuti hai…»
         label = ({0: "Today", 1: "Tomorrow", 2: "The day after tomorrow"} if en else {0: "Oggi", 1: "Domani", 2: "Dopodomani"}).get((day - now.date()).days, _day_name(day))
         if not events:
             return f"{label}, you have nothing on your calendar." if en else f"{label} non hai impegni in calendario."
@@ -444,6 +465,15 @@ class PowerTools:
 
     async def _events_of(self, day: dt.date) -> list[tuple[str, bool, int, int]]:
         out = await self._osa(AGENDA_SCRIPT, day.year, day.month, day.day, app="Calendario", timeout=30.0)
+        if not getattr(self, "_calendar_ok", False):                       # il calendario risponde (permesso dato): da ora gli avvisi prima degli impegni possono guardarlo da soli
+            self._calendar_ok = True
+            d = self.cfg.get("data_dir")
+            if d:
+                try:
+                    with open(os.path.join(d, "calendario_ok"), "w") as f:
+                        f.write("1")
+                except OSError:
+                    pass
         events = []
         for ln in out.splitlines():
             parts = ln.split("|")
@@ -479,6 +509,8 @@ class PowerTools:
         if getattr(mac, "is_windows", False):
             return await self._musica_win(mac, act, what)
         app = forced if forced in ("Music", "Spotify") else await self._music_app()
+        if act == "pause" and app == "Music" and getattr(self, "_podcast_live", lambda: False)():
+            return await self._media_pause()                                     # (blocco 5) suonava il podcast messo da Aria: si segna anche il punto
         if app == "Spotify":
             if act in ("track", "playlist"):                                  # Spotify non si puo' comandare per titolo: si apre la ricerca
                 await self._blocking(mac.open_music_search, "Spotify", what)
@@ -532,6 +564,8 @@ class PowerTools:
         if act == "get":
             v = _num(await self._blocking(mac.volume_get))
             return f"The volume is at {v} percent." if i18n.is_en() else f"Il volume è al {v} per cento."
+        if act == "up" and hasattr(self, "voice_loud"):
+            self.voice_loud()                                                    # se la voce di Aria era bassa (sottovoce, notte) torna piena
         cur = await self._blocking(mac.volume_get)
         new = {"up": cur + 12, "down": cur - 12}.get(act)
         if act == "set":
@@ -612,12 +646,14 @@ class PowerTools:
         return out.replace("the Mac's", "the PC's").replace("del Mac", "del PC") if sys.platform == "win32" else out
 
     def _non_so_text(self, arg: str) -> str:
+        if sys.platform == "darwin" and arg in NON_SO_MAC:
+            return i18n.pick(*NON_SO_MAC[arg])
         if i18n.is_en():
             pool = NON_SO_EN.get(arg)
             return random.choice(pool) if pool else "I can't do that one."
         pool = {"call": ["Telefonare non so farlo, mi dispiace. Posso però metterti un promemoria per chiamare qualcuno: dimmi quando.", "Le telefonate non sono il mio mestiere, purtroppo. Se vuoi ti ricordo io di chiamare."],
                 "message": ["Mandare messaggi non so farlo. Se ti serve, ti scrivo io il testo e lo incolli tu.", "Non so mandare messaggi, mi dispiace. Posso scriverti il testo, però."],
-                "home": ["Luci e casa smart per ora non li controllo, mi dispiace.", "Non sono collegata alla casa: per le luci devi pensarci tu, per ora."],
+                "home": ["Porte, serrature, tapparelle e riscaldamento non li comando. Luci e prese sì, se colleghi Home Assistant."],
                 "buy": ["Ordinare o prenotare non so farlo. Posso cercarti qualcosa sul web o aprirti il sito, se vuoi.", "Acquisti e prenotazioni per ora non li gestisco. Ti apro il sito, se ti va."],
                 "inbox": ["Le mail e i messaggi per ora non li leggo: non ho accesso alla tua posta. Posso aprirti l'app, se vuoi."],
                 "print": ["Stampare non so farlo. Posso leggerti il testo o prepararti un documento, e stampi tu."],
@@ -625,13 +661,15 @@ class PowerTools:
                 "system": ["Le impostazioni del Mac, come wifi, bluetooth, luminosità o riavvio, per ora non le controllo. Posso solo alzare e abbassare il volume."],
                 "media": ["Foto, video e registrazioni non so farli, per ora."],
                 "share": ["Condividere o pubblicare non so farlo, mi dispiace. Se vuoi ti preparo io il testo."],
-                "files": ["Spostare, copiare o cancellare file non so farlo: posso solo scrivere nuovi file nella cartella di Aria, e non tocco mai quelli che ci sono."],
+                "files": ["Spostare, copiare o cancellare file non so farlo: nella cartella di Aria scrivo file nuovi, e di quelli che ci sono cambio solo le liste che ho fatto io, dopo averne tenuto una copia."],
                 "app": ["Chiudere le app non so farlo, per ora. Posso aprirle, però."],
                 "money": ["Pagamenti e bonifici non li faccio: preferisco che ci pensi tu."],
-                "stopwatch": ["Il cronometro che conta in avanti non ce l'ho. Posso metterti un timer che ti avvisa dopo un po': dimmi quanto."],
+                "stopwatch": ["Per il cronometro dimmi «fai partire il cronometro», e «ferma il cronometro» quando hai finito."],
                 "bookmark": ["I preferiti del browser non li gestisco. Posso però aprirti il sito o segnarti l'indirizzo in una nota."],
-                "speed": ["La velocità con cui parlo per ora non la so cambiare. Se vuoi, posso dirti le cose in modo più breve, oppure ripeterle."],
-                "listremove": ["Dalle liste non riesco a togliere le voci: so solo aggiungerne in fondo, per non rovinarti i file. Le togli tu aprendo la cartella, se vuoi."]}.get(arg)
+                "speed": ["Dimmi «parla più piano» o «parla più veloce», e cambio la velocità."],
+                "listremove": ["Non ho capito cosa togliere: dimmi per esempio «togli il latte dalla lista della spesa»."],
+                "reminder_move": ["Spostare un promemoria non so farlo. Posso toglierlo (lo segno come fatto) e poi mi dici quello nuovo: per esempio «togli il promemoria del dentista», "
+                                  "e poi «ricordami il dentista domani alle 10»."]}.get(arg)
         return random.choice(pool) if pool else "Questa cosa non so farla."
 
     # ---------------------------------------------------------------- scorciatoie
@@ -707,6 +745,9 @@ class PowerTools:
         else:
             hello = "Buongiorno" if now.hour < 12 else "Buon pomeriggio" if now.hour < 18 else "Buonasera"
         parts = [f"{hello}{', ' + name if name else ''}! {speak_date(now)}"]
+        bday = self.birthday_note() if hasattr(self, "birthday_note") else ""      # «Oggi è il compleanno di Marco. Domani…» (MEMO-02)
+        if bday:
+            parts.append(bday)
         try:
             w = await self._weather(i18n.pick("oggi", "today"))
             if w and w != NEED_CITY:

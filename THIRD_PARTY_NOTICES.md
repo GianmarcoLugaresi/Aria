@@ -11,6 +11,9 @@ Aria non include i modelli: li scarica al primo avvio da Hugging Face. Ogni mode
 | `mlx-community/whisper-large-v3-turbo-q4` (da OpenAI Whisper) | riconoscimento vocale di fabbrica | pesi di Whisper rilasciati con licenza MIT (la scheda di questa conversione non dichiara una licenza: controlla quella del modello originale) |
 | `kyutai/pocket-tts` | voce di fabbrica (Pocket TTS) | codice MIT, **pesi CC-BY-4.0**: serve citare Kyutai |
 | `mlx-community/Qwen3-TTS-12Hz-0.6B-Base-4bit`, `…-1.7B-VoiceDesign-4bit` | «voce naturale» facoltativa | Apache-2.0 |
+| `mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit` | «voce naturale grande» facoltativa (versione Pesante) | Apache-2.0 |
+| `mlx-community/ZONOS3-Mini` (da ZONOS3-Mini di Zyphra) | «voce di serie nuova» facoltativa | pesi Apache-2.0; il codice è adattato dall'implementazione di riferimento di Zyphra (MIT); il kernel Gated DeltaNet include codice MIT di Apple |
+| Smart Turn v3.2 (`pipecat-ai/smart-turn-v3`) | «capisce quando hai finito di parlare» facoltativo | BSD-2-Clause |
 | Silero VAD (inclusa nei pacchetti `pysilero-vad` e `faster-whisper`) | rilevamento della voce | MIT |
 
 I file in `software/aria/voices/` sono voci di riferimento sintetiche usate dalla «voce naturale» (prodotte con modelli di sintesi vocale come quelli elencati sopra).

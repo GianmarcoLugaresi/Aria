@@ -56,8 +56,15 @@ def test_chit_chat_never_gets_the_honest_not_understood_guard():
     assert not [(t, g) for t, g in hit if g], [(t, g) for t, g in hit if g]
 
 
-def test_unmatched_requests_get_an_honest_answer_with_an_example():
+def test_unmatched_requests_get_an_honest_answer_with_an_example(monkeypatch):
+    import sys
+    # 0.5 (GIORNO-06): sul Mac Aria toglie i promemoria e sposta gli impegni, quindi la risposta dice come chiederlo; altrove resta «non so ancora farlo»
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert "togliere un promemoria" in intent.unmatched_action("Cancella il promemoria del caffè")
+    assert "spostare un impegno" in intent.unmatched_action("Togli l'evento di domani")
+    monkeypatch.setattr(sys, "platform", "win32")
     assert "Cancellare" in intent.unmatched_action("Cancella il promemoria del caffè")
     assert "Cancellare" in intent.unmatched_action("Togli l'evento di domani")
+    monkeypatch.undo()
     assert "musica" in intent.unmatched_action("Crea una playlist di canzoni tristi")
     assert intent.unmatched_action("Metti la pasta a bollire") is None and intent.unmatched_action("Che musica ti piace?") is None

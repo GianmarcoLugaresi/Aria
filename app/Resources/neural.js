@@ -9,6 +9,7 @@
      speaking   NASCONO COLLEGAMENTI tra le sfere vicine, come neuroni: il collo esce da una sfera, si allunga e si ingrossa; si scioglie nelle pause e a fine frase
 
    Uso:  const b = new NeuralBrain(canvas, {ghost: false});  b.setState('speaking');  b.setLevel(0.6);  b.draw(tempoInSecondi);
+   round:true = nuvola tonda invece che larga (il cerchio di vetro dell'app per Mac); dot:2 = sfere e colli grandi il doppio rispetto alla nuvola.
    ghost:true = per il display dell'oggetto fisico (la pagina deve avere lo sfondo nero; l'immagine si riflette nel disco semiriflettente).
    goo:false  = niente filtro (sfere e linee semplici). */
 (function (root) {
@@ -38,6 +39,8 @@
       this.ctx = canvas.getContext('2d');
       this.n = opts.nodes || 20;
       this.ghost = !!opts.ghost;
+      this.round = !!opts.round;
+      this.dot = opts.dot || 1;
       this.sc = 0;
       this.goo = opts.goo !== false && this._installGoo();
       this.state = 'idle';
@@ -84,7 +87,7 @@
           amp: 0.022 + r() * 0.05,                                        // deriva lenta
           fr: [0.22 + r() * 0.6, 0.22 + r() * 0.6, 0.22 + r() * 0.6], ph: [r() * TAU, r() * TAU, r() * TAU],
           tf: 17 + r() * 24, tp: [r() * TAU, r() * TAU, r() * TAU],       // frequenza e fasi del tremito
-          size: 0.86 + r() * 0.34, act: 0, seed: r() * TAU,
+          size: 0.86 + r() * 0.34, act: 0, seed: r() * TAU, ox: 0, oy: 0,
         });
       }
       // collegamenti: un ALBERO che unisce tutte le sfere (Prim sulla nuvola a riposo: i rami si diramano come nel logo, niente reticolo fitto)
@@ -122,6 +125,25 @@
       this.signals = [];
     }
 
+    /* nuvola tonda: poche sfere grandi in un cerchio piccolo. Quando una passerebbe davanti a un'altra si scansano, invece di coprirsi e sembrare una macchia sola */
+    _spread(P, k, cx, cy, R, r) {
+      const N = this.nodes;
+      for (const n of N) { const f = 1 - k(2.2); n.ox *= f; n.oy *= f; }          // torna piano al suo posto...
+      const push = k(16);
+      for (let i = 0; i < this.n; i++) for (let j = i + 1; j < this.n; j++) {      // ...ma non addosso a un'altra
+        const dx = P[j].x + N[j].ox - P[i].x - N[i].ox, dy = P[j].y + N[j].oy - P[i].y - N[i].oy, d = Math.hypot(dx, dy) || 0.01;
+        const gap = r * 1.36 * (P[i].size * P[i].s + P[j].size * P[j].s);
+        if (d >= gap) continue;
+        const m = (gap - d) / 2 / d * push;
+        N[i].ox -= dx * m; N[i].oy -= dy * m; N[j].ox += dx * m; N[j].oy += dy * m;
+      }
+      for (let i = 0; i < this.n; i++) {                                           // e sempre dentro al cerchio
+        const x = P[i].x + N[i].ox - cx, y = P[i].y + N[i].oy - cy, d = Math.hypot(x, y);
+        if (d > R) { const b = (1 - R / d) * push; N[i].ox -= x * b; N[i].oy -= y * b; }
+        P[i].x += N[i].ox; P[i].y += N[i].oy;
+      }
+    }
+
     resize() {
       const dpr = root.devicePixelRatio || 1, w = Math.max(2, this.cv.clientWidth * dpr | 0), h = Math.max(2, this.cv.clientHeight * dpr | 0);
       if (this.cv.width !== w || this.cv.height !== h) { this.cv.width = w; this.cv.height = h; }
@@ -143,7 +165,7 @@
       let connT = 0;
       if (st === 'speaking') {                          // si legano mentre c'e' voce, si sciolgono nelle pause e a fine frase
         this.quiet = this.sLevel < 0.07 ? this.quiet + dt : 0;
-        connT = this.quiet > 0.3 ? 0 : clamp(0.24 + this.sLevel * 1.2);
+        connT = this.quiet > 0.3 ? 0 : clamp(0.24 + this.sLevel * 1.2) * (this.round ? 0.62 : 1);      // (tonda: si legano due o tre coppie alla volta, non tutte)
       } else this.quiet = 0;
       this.conn += (connT - this.conn) * k(connT > this.conn ? 7 : 2.4);
       this.spin += ((SPIN[st] || 0.15) - this.spin) * k(2);
@@ -152,8 +174,8 @@
       for (let i = 0; i < 3; i++) this.accent[i] += (pal[i] - this.accent[i]) * k(3.5);
 
       // ---- proiezione
-      const Ry = H * 0.40, Rx = Math.min(W * 0.42, Ry * 2.0), cx = W / 2, cy = H / 2, F = 5.2;   // nuvola larga quanto serve alla schermata; prospettiva lieve
-      const sc = clamp(Math.sqrt((Rx / dpr) * (Ry / dpr) / REF_AREA), 0.35, 8);  // scala rispetto all'overlay: la distanza tra le sfere resta proporzionale (il display fisico e' molto piu' grande)
+      const Ry = this.round ? Math.min(W, H) * 0.35 : H * 0.40, Rx = this.round ? Ry : Math.min(W * 0.42, Ry * 2.0), cx = W / 2, cy = H / 2, F = 5.2;   // nuvola larga quanto serve alla schermata; prospettiva lieve
+      const sc = clamp(Math.sqrt((Rx / dpr) * (Ry / dpr) / REF_AREA), this.round ? 0.1 : 0.35, 8) * this.dot;  // scala rispetto all'overlay: la distanza tra le sfere resta proporzionale (il display fisico e' molto piu' grande)
       if (this.goo && Math.abs(sc - this.sc) > 0.02) {
         this.sc = sc;
         const bn = root.document.getElementById('aria-goo-blur');
@@ -180,6 +202,8 @@
         P[i] = { x: cx + x1 * Rx * s, y: cy + y2 * Ry * s, z: z2, s, near, act: n.act, size: n.size,
                  pulse: 1 + n.act * 0.5 + this.trem * 0.1 * Math.sin(t * n.tf + n.seed) };
       }
+
+      if (this.round) this._spread(P, k, cx, cy, Rx, NODE_R * sc * dpr);
 
       // ---- colori: bianco del logo; piu' scure quelle lontane; tinte dell'accento quando si accendono
       const acc = this.accent, css = (c) => `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;

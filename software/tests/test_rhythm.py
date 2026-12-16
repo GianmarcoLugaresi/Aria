@@ -148,9 +148,9 @@ def test_polish_turns_school_connectives_into_speech_and_drops_courtesy_closers(
 def test_low_energy_needs_the_whole_sentence_to_be_low_energy():
     assert plan("Boh, giornata piatta.").mode == "traino"
     assert plan("Niente di che").mode == "traino"
-    assert plan("Una pasta al pesto, niente di speciale.") is None                # risponde a una domanda: ha un contenuto
-    assert plan("Boh, adesso ricomincio da capo.") is None
-    assert plan("Boh, forse vado a letto presto.") is None
+    assert plan("Una pasta al pesto, niente di speciale.").mode == "chiacchiera"  # risponde a una domanda: ha un contenuto (niente traino: una chiacchiera, CONV-05)
+    assert plan("Boh, adesso ricomincio da capo.").mode == "chiacchiera"
+    assert plan("Boh, forse vado a letto presto.").mode == "chiacchiera"
 
 
 def test_a_defended_opinion_keeps_its_stance_on_the_next_short_turn():
@@ -158,7 +158,7 @@ def test_a_defended_opinion_keeps_its_stance_on_the_next_short_turn():
     assert first.mode == "parere"
     follow = plan("Ma con due schermi ho più finestre aperte.", asked(False), prev="parere")
     assert follow.mode == "posizione" and "tieni la tua posizione" in follow.move
-    assert plan("Ma con due schermi ho più finestre aperte.", asked(False)) is None            # senza un parere prima non c'e' niente da difendere
+    assert plan("Ma con due schermi ho più finestre aperte.", asked(False)).mode == "chiacchiera"   # senza un parere prima non c'e' niente da difendere
     assert plan("Ok grazie", asked(False), prev="parere") is None
     assert plan("Come funziona una cache?", asked(False), prev="parere").mode == "spiega"       # cambia discorso: si segue il nuovo
 

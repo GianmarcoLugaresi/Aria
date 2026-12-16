@@ -15,8 +15,8 @@ POS4 = [
     ("Quanti gradi celsius sono 98 fahrenheit?", {"CONVERTI"}, []),
     ("Quanti ettari sono 5000 metri quadri?", {"CONVERTI"}, []),
     ("120 chilometri orari quante miglia orarie sono?", {"CONVERTI"}, []),
-    ("Quanto fa 50 dollari in euro?", {"CERCA"}, []),
-    ("Qual è il cambio euro dollaro oggi?", {"CERCA"}, []),
+    ("Quanto fa 50 dollari in euro?", {"CAMBIO"}, []),
+    ("Qual è il cambio euro dollaro oggi?", {"CAMBIO"}, []),
     # ---- date
     ("Quanti giorni mancano a Capodanno?", {"DATA"}, []),
     ("Quanti giorni mancano a Pasqua?", {"DATA"}, []),
@@ -46,7 +46,7 @@ POS4 = [
     ("Parla un po' più forte", {"VOLUME"}, []),
     ("Non ti sento bene", {"VOLUME"}, []),
     ("Parla a voce più bassa", {"VOLUME"}, []),
-    ("Vai più veloce quando parli", {"NON_SO"}, []),
+    ("Vai più veloce quando parli", {"VOCE"}, ["veloce"]),
     # ---- sole
     ("A che ora tramonta oggi?", {"METEO"}, []),
     ("Quando sorge il sole a Roma?", {"METEO"}, []),
@@ -104,15 +104,15 @@ POS4 = [
     ("Cosa c'è nella cartella di Aria?", {"ELENCO"}, []),
     ("Cosa dice la bolletta sulla scadenza?", {"DOCUMENTO"}, []),
     # ---- non so
-    ("Telefona a Marco", {"NON_SO"}, []),
+    ("Telefona a Marco", {"CHIAMA"}, ["marco"]),
     ("Manda un whatsapp a mamma", {"NON_SO"}, []),
     ("Apri la porta di casa", {"NON_SO"}, []),
     ("Prenotami un taxi", {"NON_SO"}, []),
     ("Stampami questa pagina", {"NON_SO"}, []),
     ("Scarica l'ultima versione di Chrome", {"NON_SO"}, []),
     ("Cancella il file Progetto", {"NON_SO"}, []),
-    ("Chiudi Spotify", {"NON_SO"}, []),
-    ("Fai una videochiamata con Anna", {"NON_SO"}, []),
+    ("Chiudi Spotify", {"CHIUDI_APP"}, ["spotify"]),
+    ("Fai una videochiamata con Anna", {"CHIAMA"}, ["anna|video"]),
     # ---- schermo
     ("Dov'è il tasto per stampare?", {"SCHERMO"}, ["stampare"]),
     ("Non riesco a trovare la barra di ricerca", {"SCHERMO"}, ["ricerca"]),
@@ -126,7 +126,7 @@ POS4 = [
     ("Chi era Giulio Cesare?", {"WIKI"}, ["giulio"]),
     ("Cos'è la fotosintesi?", {"WIKI"}, ["fotosintesi"]),
     ("Chi ha vinto ieri il Milan?", {"CERCA"}, []),
-    ("Ultime notizie sul clima", {"CERCA"}, []),
+    ("Ultime notizie sul clima", {"NOTIZIE"}, []),                     # blocco 5 (SAPERE-03): era CERCA
 ]
 
 NEG4 = [

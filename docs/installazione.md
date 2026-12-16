@@ -19,7 +19,7 @@ Al primo avvio Aria parla la lingua del Mac (italiano se il Mac è in italiano, 
 
    ```bash
    cd ~/Downloads
-   shasum -a 256 -c Aria-0.4.0-macos-arm64.zip.sha256
+   shasum -a 256 -c Aria-0.5.0-macos-arm64.zip.sha256
    ```
 
 2. Decomprimi (doppio clic) e trascina `Aria.app` in **Applicazioni**. L'app pesa circa 1,6 GB perché contiene Python e le librerie (MLX, PyTorch per la voce, Whisper…): non c'è altro da installare.
@@ -61,7 +61,7 @@ La prima volta macOS chiede il permesso per il **microfono**: concedilo. Gli alt
 |---|---|---|
 | Microfono | sempre | Impostazioni di Sistema ▸ Privacy e sicurezza ▸ Microfono |
 | Registrazione schermo | solo per «guarda lo schermo» con l'OCR o con il modello che vede | … ▸ Registrazione schermo (se la voce di Aria è già attiva ma non funziona, toglila con «−», riaggiungila e riapri l'app) |
-| Accessibilità | solo per «dov'è il pulsante X?» con precisione | … ▸ Accessibilità |
+| Accessibilità | per cliccare e scrivere nelle app («clicca su Salva», «scrivi… nel campo…») e per «dov'è il pulsante X?» con precisione | … ▸ Accessibilità (in Impostazioni di Aria, «Cliccare e scrivere nelle app» dice se c'è) |
 | Automazione | la prima volta che usa Calendario, Promemoria o Musica | compare «Aria vuole controllare…»: consenti |
 | Documenti / Scrivania | se scegli una cartella lì dentro | la chiede macOS |
 

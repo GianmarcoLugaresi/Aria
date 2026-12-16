@@ -488,25 +488,35 @@ def help_kind(text: str) -> bool:
 
 
 def help_text(powers: dict[str, bool] | None = None) -> str:
+    """"What can you do?": spoken, so short (7 sentences at most), only what is switched on and exists on this computer."""
+    from .profiles import POWERS_OFF_BY_DEFAULT
     on = powers or {}
 
     def has(k: str) -> bool:
-        return on.get(k, True)
-    parts = ["I can tell you the weather, the time and the date, do calculations, conversions and translations, roll a die or flip a coin, and remind you of things with timers and alarms"]
-    win = sys.platform == "win32"                                    # su Windows: promemoria di Aria (non l'app), niente calendario e niente schermo
-    mac = []
-    if has("reminders") or (has("calendar") and not win):
-        mac.append("set reminders and tell you which ones are coming up" if win else "add reminders and calendar events and tell you what's on your agenda")
-    if has("music"):
-        mac.append("control the music and the volume")
-    if has("apps"):
-        mac.append("open apps, websites and maps")
-    if mac:
-        parts.append(("On this PC I can " if win else "On the Mac I can ") + ", ".join(mac))
-    parts.append("In my folder I write documents and research, keep shopping lists and notes, and answer questions about your files")
+        return on.get(k, k not in POWERS_OFF_BY_DEFAULT)
+    win = sys.platform == "win32"                                    # su Windows: promemoria di Aria (non l'app), niente calendario, schermo, telefono
+    parts = ["I can tell you the weather, the time and the date, do calculations, conversions, exchange rates and translations, and remind you of things with timers, alarms, a stopwatch and pomodoros",
+             "I keep track of your expenses, remind you of medicines and habits, and remember where you put things and people's birthdays"]
+    if win:
+        pc = (["set reminders and tell you which ones are coming up"] if has("reminders") else []) + (["control the music and the volume"] if has("music") else []) + (["open apps, websites and maps"] if has("apps") else [])
+        if pc:
+            parts.append("On this PC I can " + ", ".join(pc))
+    else:
+        mac = [x for ks, x in ((("calendar", "reminders"), "your calendar and reminders"), (("music",), "music and volume"), (("apps",), "apps and websites")) if any(has(k) for k in ks)]
+        act = [x for k, x in (("calls", "make calls and send texts through your iPhone"), ("home", "turn on the lights"), ("print", "print")) if has(k)]
+        say_act = (" and ".join(act) if len(act) < 3 else ", ".join(act[:-1]) + " and " + act[-1])
+        if mac:
+            parts.append("On the Mac I can handle " + ", ".join(mac) + (", and with your \"yes\" " + say_act if act else ""))
+        elif act:
+            parts.append("On the Mac, with your \"yes\", I can " + say_act)
+    lead = (["I play the radio and podcasts", "tell you the news"] if has("music") else ["I tell you the news"]) + ((["read you books"] if win else ["read you articles and books"]) if has("reading") else [])
+    parts.append(", ".join(lead) + ", guide you through recipes and play quizzes and riddles with you")
+    parts.append(("I quiz you on your notes, p" if has("documents") else "P") + "ractise English with you or act as your interpreter, and if you play an instrument I have a metronome and a tuner")
+    parts.append("In my folder I write documents, lists and notes, and answer questions about your files")
     if (has("screen_mac") or has("screen_model")) and not win:
         parts.append("and I can look at the screen to tell you where a button is or to read out what's there")
-    parts.append("I can't make phone calls, send messages, buy things or control your home")
+    if win:
+        parts.append("I can't make phone calls, send messages or buy things")
     return ". ".join(p[:1].upper() + p[1:] if i else p for i, p in enumerate(parts)) + ". If you want to know how to do something, just ask me."
 
 

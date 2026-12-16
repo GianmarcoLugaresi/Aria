@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 import re
+import sys
 
 from .everyday_en import number_en
 from .phrasing_en import canonical, fold
@@ -693,8 +694,25 @@ def merge_slot(slot: ToolCall, answer: str) -> ToolCall:
         return ToolCall("PROMEMORIA", "!" + slot.arg)
     if slot.name in ("PROMEMORIA", "EVENTO"):
         return ToolCall(slot.name, f"{slot.arg} {ans}".strip())
-    if slot.name in ("LISTA", "SCRIVI"):
+    if slot.name in ("LISTA", "SCRIVI", "POSTO", "DIARIO", "PAROLA", "MANI_SCELTA"):
         return ToolCall(slot.name, f"{slot.arg}|{ans}")
+    if slot.name == "MANI_TESTO":                                                          # il testo da scrivere, com'e' («come stai?» tiene il punto di domanda)
+        return ToolCall(slot.name, f"{slot.arg}|{answer.strip()}")
+    if slot.name == "CANZONE":
+        from .intent_sapere import strip_courtesy
+        return ToolCall("CANZONE", f"{slot.arg}|{re.sub(r'[|]+', '/', strip_courtesy(answer.strip())).rstrip('.')}")
+    if slot.name == "MESSAGGIO":
+        if slot.arg.startswith("\x1f"):
+            return ToolCall("MESSAGGIO", f"{ans}|{slot.arg[1:]}")
+        text = re.sub(r"^(?:tell (?:him|her|them)|say)\s+(?:that\s+)?", "", answer.strip(), flags=re.I)
+        return ToolCall("MESSAGGIO", f"{slot.arg}|{text}")
+    if slot.name == "CHIAMA":
+        return ToolCall("CHIAMA", f"{ans}|{slot.arg}")
+    if slot.name in ("POSTA_RISPOSTA", "CASA"):
+        return ToolCall(slot.name, f"{slot.arg}|{ans}")
+    if slot.name == "TIMER" and slot.arg:                                                  # GIORNO-03: «What time should I wake you tomorrow?» -> «seven»
+        when = ans if re.search(r"\b(?:at|for|by|around|in|tomorrow|tonight)\b", normalize(ans)) else "at " + ans
+        return ToolCall("TIMER", f"{slot.arg} {when}")
     return ToolCall(slot.name, ans)
 
 
@@ -755,6 +773,10 @@ def _detect(raw: str, files: list[str] | None = None, orig: str = "") -> ToolCal
     t = normalize(raw)
     t_orig = normalize(orig) if orig else t
     rawq = raw.strip(" .!?")
+    from . import intent_plus
+    hit = intent_plus.detect_en(raw, t, orig)                                     # le funzioni della 0.5
+    if hit is not None:
+        return hit
 
     m = _REMEMBER.match(rawq)
     if m:
@@ -775,7 +797,7 @@ def _detect(raw: str, files: list[str] | None = None, orig: str = "") -> ToolCal
     intend = bool(_INTENT_STMT.match(fold(orig or raw)))                               # «I need to send an email», «I have to call my mom»: lo dice per se', non lo chiede a Aria
     for pat, kind in _NO_SO:
         if not intend and kind in ("message", "bookmark", "stopwatch") and pat.match(rawq if kind == "message" else t):
-            return ToolCall("NON_SO", kind)
+            return intent_plus.from_no_so(kind, t, raw, en=True) or ToolCall("NON_SO", kind)
     from . import everyday_en as everyday
     if everyday.chance_kind(raw):
         return ToolCall("CASO", raw)
@@ -783,6 +805,9 @@ def _detect(raw: str, files: list[str] | None = None, orig: str = "") -> ToolCal
     if ck == "unita":
         return ToolCall("CONVERTI", raw)
     if ck == "valuta":
+        from . import cambi
+        if cambi.supported(raw) and cambi.parse(raw) is not None:
+            return ToolCall("CAMBIO", raw)
         return ToolCall("CERCA", normalize(everyday.symbols_to_words(raw)))
     if everyday.date_kind(raw):
         return ToolCall("DATA", raw)
@@ -791,7 +816,8 @@ def _detect(raw: str, files: list[str] | None = None, orig: str = "") -> ToolCal
     tr = everyday.translation_request(orig or raw) or everyday.translation_request(raw)
     if tr:
         return ToolCall("TRADUCI", f"{tr[0]}|{tr[1]}")
-    fc = _file_intent(raw, files) or _power_intent(raw, files)
+    from . import intent_mac
+    fc = _file_intent(raw, files) or intent_mac.find_file_en(raw, normalize(raw)) or _power_intent(raw, files)          # (blocco 4: «apri il PDF della lezione di ieri» con Spotlight, dopo i file della cartella di Aria)
     if fc:
         return fc
     if _MEMORY.search(t):
@@ -863,7 +889,7 @@ def _detect(raw: str, files: list[str] | None = None, orig: str = "") -> ToolCal
             return ToolCall("SISTEMA", kind)
     for pat, kind in _NO_SO:
         if not intend and pat.match(rawq if kind in ("message",) else t):
-            return ToolCall("NON_SO", kind)
+            return intent_plus.from_no_so(kind, t, raw, en=True) or ToolCall("NON_SO", kind)
     m = _WHO.match(rawq)
     if m and not _LIVE.search(t):
         topic = m.group(1).strip(" .?!")
@@ -954,9 +980,13 @@ def not_understood(domain: tuple[str, str, bool]) -> str:
     if name == "screen":
         return "I didn't quite get what you want me to point at or look for on the screen. Tell me, for example: I can't find the Export button, or where is the Save button."
     if edit and name in ("reminders", "calendar"):
+        if sys.platform == "darwin":
+            return ("I can't do it that way. I can remove a reminder, for example \"remove the dentist reminder\", or move an appointment, for example \"move the gym to 9\". "
+                    "To change a reminder's text, remove it and tell me the new one.")
         return "I can't cancel or change reminders and events yet: I can only create new ones. To remove them, open the Reminders or Calendar app."
     if edit and name in ("lists", "notes"):
-        return "I can only add lines to lists and notes: to remove or change them, open the file in your folder."
+        return ("From the lists I made I can remove or tick off items: tell me, for example, \"remove milk from the shopping list\". "
+                "Notes I only write: to change them, open the file in your folder.")
     return f"I'm not sure I understood what you want me to do. For {name} you can say, for example: {example}."
 
 

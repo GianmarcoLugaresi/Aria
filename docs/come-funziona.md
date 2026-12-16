@@ -22,7 +22,7 @@ Aria parla due lingue, **italiano** e **inglese**, e si cambia da Impostazioni �
 
 Cosa cambia con la lingua:
 
-- **le scritte dell'app**: menu, Impostazioni, schermatina (`L10n.swift`, `tr("italiano", "english")`; l'overlay si aggiorna da solo con `ariaLang()`);
+- **le scritte dell'app**: menu, Impostazioni, schermatina (`L10n.swift`, `tr("italiano", "english")`; la pagina `overlay.html` (Windows e browser) si aggiorna da sola con `ariaLang()`);
 - **cosa capisce**: Whisper ascolta nella lingua scelta (`stt.language`, suggerimento in `stt.prompt()`), il riconoscimento di Apple parte con `--locale en-US`, e le regole che riconoscono le richieste sono due serie parallele (`intent.py` / `intent_en.py`, `timeparse.py` / `timeparse_en.py`, `phrasing.py` / `phrasing_en.py`…) scelte da funzioni «di smistamento» con gli stessi nomi: il resto del programma non sa che lingua sta usando;
 - **cosa dice**: il carattere (`persona.md` / `persona.en.md`), le «note di regia», le frasi di saluto e di cortesia (`dialog_en.py`, `style_en.py`, `rhythm_en.py`), le risposte degli strumenti (`i18n.pick(italiano, inglese)` nel punto in cui nascono), `speech_en.py` che trasforma ciò che si *legge* in ciò che si *dice* («18°C» → «eighteen degrees Celsius»);
 - **la voce**: Pocket TTS con i pesi inglesi (`language: english`, voce di fabbrica `alba`; scaricati la prima volta, circa 0,2 GB). La voce naturale (Qwen3-TTS) c'è solo in italiano;
@@ -51,6 +51,7 @@ Le parole che coincidono con quelle che Aria sta dicendo sono eco e si ignorano;
 | `powers.py`, `macos.py`, `winos.py` | promemoria, calendario, musica, app, Scorciatoie (macOS); app e volume (Windows) |
 | `filetools.py`, `workspace.py`, `docs.py` | scrivere e leggere file nella sola cartella di Aria; testo da PDF e Word |
 | `screen.py`, `vision.py` | guardare lo schermo (OCR, Accessibilità, modello che vede) e indicare cose |
+| `intent_mani.py`, `bersagli.py`, `mani.py` | cliccare e scrivere nelle app: capisce la frase e la divide in passi, trova il pulsante o il campo che hai nominato, fa i passi uno dopo l'altro (mouse e tastiera: `software/helpers/aria_ax.swift`; i numeri: `aria_pointer.swift`) |
 | `style.py`, `rhythm.py`, `examples.py`, `dialog.py`, `learn.py`, `memory.py`, `lexicon.py` | tono, ritmo, saluti, memoria, vocabolario |
 | `stt.py`, `llm.py`, `tts.py`, `router.py`, `mlxpool.py`, `ollama.py`, `qwentts_server.py` | adattatori per riconoscimento, chatbot e voce; failover tra «cervelli» |
 | `audio.py`, `vad.py`, `aec.py`, `bargein.py`, `wake.py`, `power.py` | microfono, altoparlante, rilevamento voce, eco, interruzione, batteria |
@@ -63,4 +64,4 @@ Per ogni stadio (chatbot, riconoscimento, voce) la configurazione elenca più «
 
 ## L'app (`app/`)
 
-È un'app Swift senza finestre (`LSUIElement`): icona nella barra dei menu, scorciatoia globale (⌥ Spazio con `RegisterEventHotKey`), overlay (un `NSPanel` trasparente con la pagina `overlay.html`, in vetro Liquid Glass su macOS 26) e la finestra delle Impostazioni (SwiftUI). Avvia il backend Python come processo figlio, lo riavvia se cade e parla con lui per WebSocket locale (`127.0.0.1:8765`: stato, livello della voce, sottotitoli, comandi `wake`, `stop`, `mute`, `voice`). Le Impostazioni usano gli stessi moduli Python (`python -m aria.models …`).
+È un'app Swift senza finestre (`LSUIElement`): icona nella barra dei menu, scorciatoia globale (⌥ Spazio con `RegisterEventHotKey`), schermatina (su Mac è `Overlay.swift`, testo e vetro dell'app, più `orb.html` e `neural.js` per i soli pallini, con le opzioni `round` e `dot`; `overlay.html` serve a Windows e al browser) e la finestra delle Impostazioni (SwiftUI). Avvia il backend Python come processo figlio, lo riavvia se cade e parla con lui per WebSocket locale (`127.0.0.1:8765`: stato, livello della voce, sottotitoli, comandi `wake`, `stop`, `mute`, `voice`). Le Impostazioni usano gli stessi moduli Python (`python -m aria.models …`). Le prove con un cervello finto: `ARIA_WS=ws://…` fa collegare l'app e i pallini a un altro cervello; `ARIA_PLAIN_GLASS=1` mostra l'aspetto di macOS 13-15.

@@ -27,8 +27,9 @@ def test_unit_conversions(text, out):
     assert everyday.convert(c.arg) == out
 
 
-def test_currency_is_searched_not_invented_and_other_talk_is_not_a_conversion():
-    assert intent.detect("Quanti euro sono 50 dollari?").name == "CERCA"
+def test_currency_uses_the_official_rates_or_is_searched_never_invented_and_other_talk_is_not_a_conversion():
+    assert intent.detect("Quanti euro sono 50 dollari?").name == "CAMBIO"                       # i cambi ufficiali della BCE (GIORNO-14)
+    assert intent.detect("Quanti euro sono 2 bitcoin?").name == "CERCA"                         # la BCE non pubblica il bitcoin: si cerca
     for t in ("Ho aspettato 10 minuti in più", "Mi piacciono i gatti", "Vorrei 3 mele e 2 pere"):
         c = intent.detect(t, [])
         assert c is None or c.name != "CONVERTI", t
@@ -82,14 +83,17 @@ def test_what_can_you_do_lists_only_what_is_on_and_says_what_she_cannot_do():
     for t in ("Cosa sai fare?", "Aiuto", "Come funzioni?", "A cosa servi?", "Cosa puoi fare per me?"):
         assert intent.detect(t, []) == ToolCall("AIUTO", ""), t
     full = everyday.help_text({})
-    assert "calendario" in full and "musica" in full and "Non so telefonare" in full
+    assert "calendario" in full and "musica" in full and "telefonare" in full and "Non so telefonare" not in full     # 0.5: sul Mac telefona (col «sì»)
+    assert "schermo" not in full and "schermo" in everyday.help_text({"screen_mac": True})                       # i poteri spenti di fabbrica non si promettono
+    assert len(full.split(". ")) <= 7                                                                             # detto a voce: corto
     off = everyday.help_text({"music": False, "reminders": False, "calendar": False, "apps": False})
     assert "musica" not in off and "calendario" not in off
 
 
-def test_speaking_louder_or_softer_is_the_volume_and_speed_is_honestly_refused():
-    for text, call in (("Parla più forte", ToolCall("VOLUME", "up")), ("Parla più piano", ToolCall("VOLUME", "down")), ("Non ti sento", ToolCall("VOLUME", "up")),
-                       ("Puoi parlare più forte?", ToolCall("VOLUME", "up")), ("Parla più lentamente", ToolCall("NON_SO", "speed")), ("Parla più veloce", ToolCall("NON_SO", "speed"))):
+def test_speaking_louder_is_the_volume_and_speed_changes_the_voice():
+    for text, call in (("Parla più forte", ToolCall("VOLUME", "up")), ("Parla più piano", ToolCall("VOCE", "lento?")), ("Non ti sento", ToolCall("VOLUME", "up")),
+                       ("Puoi parlare più forte?", ToolCall("VOLUME", "up")), ("Parla più lentamente", ToolCall("VOCE", "lento")), ("Parla più veloce", ToolCall("VOCE", "veloce")),
+                       ("Più piano", ToolCall("VOLUME", "down")), ("Parla sottovoce", ToolCall("VOCE", "piano"))):
         assert intent.detect(text, []) == call, text
     assert intent.detect("Ho parlato con mia madre più forte del solito", []) is None
 

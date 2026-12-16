@@ -9,7 +9,7 @@
   * { box-sizing: border-box; -webkit-user-select: none; user-select: none; }
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
     font: 15px/1.35 -apple-system, "SF Pro Text", system-ui, sans-serif; color: var(--txt); -webkit-font-smoothing: antialiased; }
-  /* anteprima nel browser: ?card=1 disegna un fondo vetro scuro (nell'app lo fa macOS) */
+  /* anteprima nel browser: ?card=1 disegna un fondo vetro scuro */
   html:not(.card-mode) body:not(.card) { background: rgba(10, 12, 24, .34); }      /* velatura: contrasto garantito anche sul vetro chiaro */
   body.card { background: radial-gradient(120% 120% at 50% 0%, #20233b 0%, #11131f 58%, #0a0b12 100%); border-radius: 32px; }
   .wrap { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 16px 26px 20px; }
@@ -40,6 +40,12 @@
   .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 3px; background: linear-gradient(90deg, #68e0ff, #c89cff 55%, #ffa8d0); box-shadow: 0 0 12px rgba(200,156,255,.55); }
   .track.ind .fill { width: 34%; animation: slide 1.5s ease-in-out infinite; }
   @keyframes slide { from { left: -36%; } to { left: 102%; } }
+  /* solo testo («Aria può parlare?» → No): il testo e' tutto quello che c'e', quindi la nuvola si stringe e le scritte prendono il resto; una risposta lunga si allinea a sinistra */
+  body.textonly .stage { flex: 0 0 92px; min-height: 0; }
+  body.textonly .cap { flex: 1 1 auto; min-height: 0; height: auto; justify-content: flex-start; padding-top: 6px; -webkit-mask-image: none; mask-image: none; }
+  body.textonly .you { flex: 0 0 auto; }
+  body.textonly .aria { flex: 1 1 auto; min-height: 0; max-height: none; font-size: 16px; line-height: 1.32; }
+  body.textonly.long .aria { font-size: 15px; text-align: left; font-weight: 450; }
   .muted-badge { display: none; color: #ffb44d; font-size: 11.5px; margin-left: 6px; }
   body.muted .muted-badge { display: inline; }
 </style>
@@ -59,7 +65,7 @@
 </div>
 <script src="neural.js"></script>
 <script>
-/* Overlay di Aria. Si collega al backend (ws://127.0.0.1:8765): stato, livello voce, sottotitoli.
+/* Schermatina di Aria per Windows e per il browser (sul Mac ce n'e' una dell'app: Overlay.swift e orb.html). Si collega al backend (ws://127.0.0.1:8765): stato, livello voce, sottotitoli.
    Parametri: ?demo=1 (stati finti) &card=1 (fondo scuro, per il browser) &ws=ws://... &lang=it|en (la lingua; l'app la imposta da sola e la cambia con ariaLang()) */
 const Q = new URLSearchParams(location.search);
 if (Q.get('card') === '1') document.body.classList.add('card');
@@ -85,31 +91,37 @@ window.ariaLang = ariaLang;
 const DOT = {idle: '#b0beff', listening: '#68e0ff', thinking: '#c89cff', speaking: '#ffa8d0', error: '#ff7660'};
 const brain = new NeuralBrain(document.getElementById('c'), {nodes: 20});
 const you = document.getElementById('you'), aria = document.getElementById('aria');
-let state = 'idle', muted = false, clr;
+let state = 'idle', muted = false, clr, textOnly = false;
 
-function setState(s) {
+/* `hold`: solo testo, quanti secondi mancano (secondo il backend) a leggere quello che c'e' scritto: prima di allora non si cancella niente */
+function setState(s, hold) {
   if (!LABEL[s]) return;
+  const was = state;
   state = s; brain.setState(s);
   document.getElementById('label').textContent = LABEL[s];
   const d = document.getElementById('dot'); d.style.setProperty('--c', DOT[s]); d.classList.toggle('pulse', s !== 'idle');
-  if (s === 'listening') aria.innerHTML = '';
+  /* a voce il testo se ne va appena ti ascolta; in solo testo resta finche' non comincia la risposta dopo (o una conversazione nuova) */
+  if (textOnly ? was !== s && (was === 'idle' || s === 'speaking') : s === 'listening') clearAria();
   clearTimeout(clr);
-  if (s === 'idle') clr = setTimeout(() => { you.classList.remove('on'); aria.innerHTML = ''; }, 2600);
+  if (s === 'idle') clr = setTimeout(() => { you.classList.remove('on'); clearAria(); }, Math.max(2600, (+hold || 0) * 1000 + 1200));
 }
+function clearAria() { aria.innerHTML = ''; document.body.classList.remove('long'); }
 function handle(m) {
-  if (m.state) setState(m.state);
+  if (m.speaks !== undefined) { textOnly = m.speaks === false; document.body.classList.toggle('textonly', textOnly); }
+  if (m.state) setState(m.state, m.hold);
   if (m.level !== undefined) brain.setLevel(+m.level);
   if (m.type === 'progress') progress(m);
   if (m.type === 'snapshot' && m.progress) progress({active: true, ...m.progress});
   if (m.muted !== undefined) { muted = !!m.muted; document.body.classList.toggle('muted', muted); }
   if (m.type === 'transcript') {
-    if (m.role === 'user') { you.textContent = '“' + m.text + '”'; you.classList.add('on'); aria.innerHTML = ''; }
+    if (m.role === 'user') { you.textContent = '“' + m.text + '”'; you.classList.add('on'); clearAria(); }
     else if (m.role === 'aria') {
       /* con "id" e' la stessa frase che cresce parola per parola, a tempo con la voce: se ne aggiorna il testo invece di aggiungerne un'altra */
       let s = m.id !== undefined ? aria.querySelector('[data-id="' + m.id + '"]') : null;
       if (!s) { s = document.createElement('span'); if (m.id !== undefined) s.dataset.id = m.id; aria.appendChild(s); }
       s.dataset.full = m.text;
       s.textContent = (s.previousSibling ? ' ' : '') + m.text;
+      if (textOnly) document.body.classList.toggle('long', aria.textContent.length > 110);
       fitCaption();
     }
   }

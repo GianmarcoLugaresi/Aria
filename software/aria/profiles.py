@@ -201,7 +201,24 @@ def load_settings(config_path: str | None) -> dict:
         return {}
 
 
-PRESERVED_KEYS = ("workspace", "powers", "wake_phrase", "language")           # chiavi che non riguardano versione/modelli: non si perdono quando si salva una scelta di modelli
+PRESERVED_KEYS = ("workspace", "powers", "wake_phrase", "language",           # chiavi che non riguardano versione/modelli: non si perdono quando si salva una scelta di modelli
+                  "voice_speed", "voice_gain", "voice_loud_until", "event_alert_min", "habit_hours",       # (0.5: preferenze dette a voce o scelte nelle Impostazioni)
+                  "character", "custom_commands", "reply_prefs", "home_assistant", "mcp_servers", "routines", "learned_words",
+                  "speaks")
+
+
+def set_setting(config_path: str, key: str, value) -> None:
+    """Salva una preferenza in settings.json lasciando intatto il resto (scrittura atomica)."""
+    cur = load_settings(config_path)
+    if value is None:
+        cur.pop(key, None)
+    else:
+        cur[key] = value
+    p = settings_path(config_path)
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cur, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, p)
 
 
 def save_settings(config_path: str, settings: dict) -> None:
@@ -238,13 +255,58 @@ POWERS["screen_ax"] = ("Trovare pulsanti e icone con precisione (Accessibilità)
                        "Serve il permesso «Accessibilità» per Aria (macOS lo chiede).")
 POWERS["voice_natural"] = ("Voce più naturale (Qwen3-TTS)",
                            "Una voce più umana e fedele: non taglia né mangia le parole (nelle prove 13 frasi su 18 perfette contro 10 della voce di prima) e va a frasi intere, senza pause a pezzetti. "
-                           "Usa circa 1,8 GB di memoria in più mentre è accesa; la prima volta scarica da sola il modello (~0,9 GB) e nel frattempo parla la voce di prima. "
+                           "Usa circa 1,8 GB di memoria in più mentre è accesa; la prima volta scarica da sola il modello (~1,7 GB) e nel frattempo parla la voce di prima. "
                            "Ogni voce dell'elenco ha la sua versione naturale (scegli dall'elenco, come sempre), e in più «Aria», «Chiara», «Elena» e «Marco» (uomo): dì «cambia voce» per sentirle.")
+POWERS["voice_natural_large"] = ("Voce naturale grande (Qwen3-TTS 1.7B)",
+                                 "La voce naturale in versione più grande, ancora più fedele. Funziona solo con la versione Pesante e con la voce naturale accesa; la prima volta scarica da sola il modello (3,1 GB) "
+                                 "e nel frattempo parla la voce naturale normale. Usa circa 6,9 GB di memoria al picco: serve un Mac con almeno 24 GB di memoria (su quelli da 16 GB resta la voce naturale normale).")
+POWERS["voice_zonos"] = ("Voce di serie nuova (ZONOS3-Mini)",
+                         "Al posto della voce di serie (Pocket TTS) parla ZONOS3-Mini: nella classifica in italiano sbaglia 1,6 parole su 100 contro 5,4. La prima volta scarica da sola il modello (1,4 GB) "
+                         "e nel frattempo parla la voce di prima. Serve un mlx-audio più recente di quello installato oggi (0.6.6 o successivo): finché manca, resta la voce di prima. "
+                         "Nella versione Leggera no: non c'è memoria per una seconda voce.")
 POWERS["battery_rest"] = ("Riposo a batteria",
                           "Quando il Mac va a batteria e lo schermo è spento da un minuto, Aria smette di ascoltare e il Mac può andare in stop: col microfono aperto non ci andrebbe mai da solo. "
                           "Riprende appena riaccendi lo schermo, attacchi l'alimentatore o premi ⌥ Spazio. Spento = ascolta sempre (consuma molta più batteria).")
-# acceso solo se lo decidi tu (gli altri poteri sono accesi di default): guardare lo schermo chiede un permesso di macOS
-POWERS_OFF_BY_DEFAULT = {"screen_mac", "screen_model", "voice_natural"}                    # (screen_point e' acceso: serve solo quando lo schermo e' gia' acceso)
+POWERS["event_alerts"] = ("Avvisi prima degli impegni",
+                          "Dieci minuti prima di un impegno del calendario di oggi Aria te lo dice («Tra dieci minuti hai lezione»). Guarda il calendario ogni mezz'ora, e solo dopo che l'hai usato con lei almeno una volta.")
+POWERS["night_voice"] = ("Voce bassa di notte",
+                         "Dalle dieci e mezza di sera alle sette di mattina Aria parla più piano di volume, e un po' più piano anche quando tu parli sottovoce. «Parla più forte» la spegne fino al mattino.")
+POWERS["write_sound"] = ("Suono quando scrive",
+                         "Vale con «No, solo testo»: una bollicina leggera ogni volta che compare una frase, così ti accorgi che ha risposto anche se guardi altrove. Di notte è più bassa.")
+POWERS["smart_turn"] = ("Capisce quando hai finito di parlare",
+                        "Un modello minuscolo (Smart Turn, 9 MB) ascolta come chiudi la frase: se hai finito risponde subito, senza aspettare quasi un secondo di silenzio; se stai pensando («e poi…»), aspetta ancora un po'. "
+                        "Ascolta l'intonazione più che le parole: se ti interrompe quando fai una pausa a metà frase, spegnilo. "
+                        "La prima volta lo scarica da solo e nel frattempo vale la regola di prima.")
+POWERS["live_listen"] = ("Ascolto in diretta",
+                         "Col riconoscimento vocale di Apple trascrive mentre parli invece che alla fine: la frase è pronta un attimo prima (nelle prove 0,05-0,1 secondi). "
+                         "Il testo provvisorio non si salva e non si mostra. Con Whisper non cambia niente. Serve il programma di supporto aggiornato (lo rifà l'installazione).")
+# 0.5, blocco 4 (il Mac): tutto quello che agisce (telefonare, mandare, stampare, premere, chiudere un'app con documenti aperti) parte solo dopo un «sì» detto a voce
+POWERS["calls"] = ("Telefonate e messaggi",
+                   "Chiama (anche in FaceTime) e manda SMS e iMessage con l'iPhone collegato al Mac, cercando il nome nei tuoi Contatti. Prima ti rilegge a chi e cosa, e parte solo dopo il tuo «sì». "
+                   "WhatsApp e Telegram no. macOS chiede il permesso per i Contatti e per Messaggi.")
+POWERS["mail"] = ("Posta", "Ti dice chi ti ha scritto e gli oggetti delle mail nuove in Mail, e prepara le risposte: le rileggi e le mandi tu, Aria non spedisce mai una mail.")
+POWERS["home"] = ("Casa", "Accende e spegne luci e prese con le tue Scorciatoie (una per ogni comando, con l'azione «Controlla casa») oppure con Home Assistant. "
+                          "Serrature, porte, tapparelle e riscaldamento no: quelli li comandi tu dall'app.")
+POWERS["apps_quit"] = ("Chiudere le app", "«Chiudi Safari»: la chiude subito, ma se ha documenti non salvati prima te lo dice e aspetta il tuo «sì». Aria e il Finder non li chiude.")
+POWERS["clipboard"] = ("Appunti", "Legge, traduce, riassume o spiega quello che hai copiato con Cmd+C. Quello che c'è scritto nel testo copiato non diventa mai un comando per Aria.")
+POWERS["spotlight"] = ("Trovare i file su tutto il Mac", "«Apri il PDF della lezione di ieri»: lo cerca con Spotlight nella tua cartella Inizio, per nome e per data, e apre il più recente.")
+POWERS["print"] = ("Stampare", "Stampa sulla stampante predefinita i file della cartella di Aria (PDF, testi, immagini). Prima ti dice cosa e dove, e stampa solo dopo il tuo «sì».")
+POWERS["press_type"] = ("Cliccare e scrivere nelle app",
+                        "Usa il mouse e la tastiera al posto tuo: «clicca su Esporta», «scrivi ciao nel campo nome», «premi invio», «scorri giù», anche in fila: «apri Note, scrivi la spesa e vai a capo». "
+                        "Prima di inviare, comprare o eliminare ti chiede un «sì»; se riprendi il mouse si ferma. Mai password, Terminale e finestre di sistema. Serve il permesso «Accessibilità» per Aria.")
+POWERS["camera"] = ("Leggere con la fotocamera",
+                    "«Cosa c'è scritto su questa etichetta?»: scatta una foto con la fotocamera dell'iPhone vicino al Mac (Camera Continuità) o con quella del Mac e legge il testo. "
+                    "La foto si cancella subito. Parte solo quando glielo chiedi; macOS chiede il permesso per la fotocamera.")
+POWERS["reading"] = ("Leggere articoli e libri",
+                     "«Leggimi questo articolo»: chiede a Safari o Chrome l'indirizzo della pagina che hai davanti (macOS chiede il permesso) e te la legge ad alta voce; "
+                     "anche una notizia appena detta o un libro EPUB della cartella di Aria. Quello che c'è scritto nel testo letto non diventa mai un comando per Aria.")
+POWERS["extensions"] = ("Estensioni (MCP)",
+                        "Programmi che installi tu e che Aria usa con il protocollo standard MCP (per esempio le note di Obsidian). Partono solo con una frase che colleghi tu "
+                        "nelle Impostazioni, e prima di usarli Aria ti chiede «sì». Quello che chiedi passa a quel programma: se lui va su internet, esce dal computer. "
+                        "In modalità privata mai.")
+# acceso solo se lo decidi tu (gli altri poteri sono accesi di default): guardare lo schermo e la fotocamera chiedono un permesso di macOS
+POWERS_OFF_BY_DEFAULT = {"screen_mac", "screen_model", "voice_natural", "voice_natural_large", "voice_zonos", "smart_turn", "live_listen", "camera",
+                         "extensions"}          # (screen_point e' acceso: serve solo quando lo schermo e' gia' acceso)
 POWER_EXCLUSIVE = {"screen_mac": "screen_model", "screen_model": "screen_mac"}          # una sola lettura dello schermo alla volta
 
 
@@ -252,6 +314,12 @@ def get_powers(config_path: str | None) -> dict[str, bool]:
     saved = load_settings(config_path).get("powers")
     saved = saved if isinstance(saved, dict) else {}
     return {k: bool(saved.get(k, k not in POWERS_OFF_BY_DEFAULT)) for k in POWERS}
+
+
+def active_profile(config_path: str | None) -> str:
+    """La versione in uso (leggera / media / pesante / personalizzata), riletta da settings.json: come in models.status, una scelta sconosciuta vale la predefinita."""
+    pid = load_settings(config_path).get("profile")
+    return pid if pid in PROFILES or pid == CUSTOM else DEFAULT_PROFILE
 
 
 def set_power(config_path: str, name: str, enabled: bool) -> None:
@@ -308,6 +376,27 @@ def set_language(config_path: str, code: str | None) -> None:
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(cur, f, indent=2, ensure_ascii=False)
     os.replace(tmp, p)
+
+
+VOICE_GB, NATURAL_GB = 0.5, 2.1          # memoria della voce, misurata il 16/12/2026 (footprint di tutto il motore con e senza voce, M2 Pro): Pocket TTS dentro il motore; Qwen3-TTS nel suo processo
+
+
+def voice_gb(config_path: str | None, lang: str | None = None) -> float | None:
+    """Quanta memoria usa la voce scelta, se e' stata misurata (la naturale grande e ZONOS: None, niente numeri a caso). In inglese parla sempre Pocket TTS o ZONOS."""
+    on = get_powers(config_path)
+    if on["voice_natural"] and lang != "en":
+        return None if on["voice_natural_large"] and active_profile(config_path) == "pesante" else NATURAL_GB
+    return None if on["voice_zonos"] and active_profile(config_path) != "leggera" else VOICE_GB
+
+
+def get_speaks(config_path: str | None) -> bool:
+    """«Aria può parlare?»: True = risponde a voce (come sempre, se non hai scelto), False = solo per iscritto (vedi solotesto.py)."""
+    return load_settings(config_path).get("speaks") is not False
+
+
+def set_speaks(config_path: str, on: bool) -> None:
+    """Salva la scelta: «sì» toglie la chiave (settings.json torna com'era), «no» la scrive."""
+    set_setting(config_path, "speaks", None if on else False)
 
 
 _WAKE_RE = re.compile(r"^[a-zàèéìòù']{2,12}(?: [a-zàèéìòù']{2,12}){1,2}$")
@@ -381,6 +470,36 @@ def apply_llm(brain: dict, ref: str) -> None:
     brain["llm"] = new
 
 
+def _apply_user_data(cfg: dict, s: dict) -> None:
+    """Le cose tue scritte nelle Impostazioni (blocco 8) dentro la configurazione che il motore legge: BASE-02 frasi tue («custom_commands» ->
+    cfg["frasi"]; la stessa frase scritta in tutti e due i posti vale quella delle Impostazioni) e MAC-05 l'indirizzo di Home Assistant
+    («home_assistant»: {"url"} -> cfg["tools"]["homeassistant"]["url"]). Il token non passa mai di qui: sta nel Portachiavi o nel file 0600."""
+    from .textutil import normalize
+
+    def key(k: str) -> str:
+        return re.sub(r"\s+", " ", normalize(k)).strip()
+
+    mine = s.get("custom_commands")
+    if isinstance(mine, dict) and mine:
+        clean = {k: list(v) for k, v in mine.items() if isinstance(k, str) and k.strip() and isinstance(v, list) and v}
+        if clean:
+            taken = {key(k) for k in clean}
+            base = cfg.get("frasi") if isinstance(cfg.get("frasi"), dict) else {}
+            cfg["frasi"] = {**clean, **{k: v for k, v in base.items() if not (isinstance(k, str) and key(k) in taken)}}
+    ext = s.get("mcp_servers")                                                  # BASE-03: le estensioni collegate (vedi estensioni.py; il potere le accende)
+    if isinstance(ext, list) and ext:
+        cfg["estensioni"] = copy.deepcopy([e for e in ext if isinstance(e, dict)])
+    ha = s.get("home_assistant")
+    url = ha.get("url") if isinstance(ha, dict) else None
+    if isinstance(url, str) and url.strip():
+        tools = cfg.get("tools")
+        if tools is None:
+            tools = cfg["tools"] = {}
+        if isinstance(tools, dict):
+            old = tools.get("homeassistant") if isinstance(tools.get("homeassistant"), dict) else {}
+            tools["homeassistant"] = {**old, "url": url.strip()}
+
+
 def apply_settings(cfg: dict, settings: dict | None) -> dict:
     """Sovrappone le scelte dell'utente al primo "cervello" (quello dell'app). Senza settings, o con la versione Media, non cambia nulla."""
     s = settings or {}
@@ -388,11 +507,17 @@ def apply_settings(cfg: dict, settings: dict | None) -> dict:
     wake = clean_wake_phrase(s.get("wake_phrase"))
     if wake and isinstance(cfg.get("wake"), dict):
         cfg["wake"]["phrase"] = wake                                           # la frase scelta nelle Impostazioni vale piu' di quella di config.yaml
+    _apply_user_data(cfg, s)
     if not cfg.get("brains"):
         return cfg
     brain = cfg["brains"][0]
     tts = brain.get("tts")
-    if isinstance(tts, dict) and tts.get("kind") == "pocket" and sys.platform == "darwin":  # la voce puo' diventare «naturale» (Qwen3-TTS, serve MLX: solo Mac con chip Apple) dalle Impostazioni, a caldo: Pocket resta il ripiego
+    if s.get("speaks") is False:                            # solo testo: nessuna voce in nessun «cervello» (niente modelli in memoria, niente download)
+        cfg["speaks"] = False
+        for b in cfg["brains"]:
+            if isinstance(b.get("tts"), dict):
+                b["tts"] = {"kind": "none", "voice": b["tts"].get("voice")}
+    elif isinstance(tts, dict) and tts.get("kind") == "pocket" and sys.platform == "darwin":  # la voce puo' diventare «naturale» (Qwen3-TTS, serve MLX: solo Mac con chip Apple) dalle Impostazioni, a caldo: Pocket resta il ripiego
         brain["tts"] = {**tts, "kind": "natural"}
     if pid == CUSTOM:                                       # scelti a mano: riconoscimento vocale e chatbot (quelli mancanti restano di config.yaml)
         if s.get("stt_model") == APPLE_STT:

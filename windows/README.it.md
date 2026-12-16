@@ -66,6 +66,18 @@ Per toglierla: `.\windows\uninstall.ps1`.
 | Domande sul computer (batteria, nome del wifi, IP, memoria e disco liberi, versione del sistema, da quanto è acceso) | ci sono, lette da Windows | |
 | Aprire app e siti, volume, play/pausa/avanti/indietro | ci sono (menu Start, tasti multimediali; il volume preciso richiede il pacchetto `pycaw`) | |
 
+## La 0.5 su Windows
+
+La 0.5 usa lo stesso cervello Python, quindi su Windows funziona quello che ha senso. Come tutto il resto di questa versione, **non è stato provato su un PC Windows vero**. Vedi le [note di versione](../docs/novita-0.5.md).
+
+- **Funziona** (è codice che non dipende dal Mac): cronometro, pomodoro, cambio valute, spese a voce, abitudini e medicine, comandi doppi, memoria nuova («dove ho messo…?», compleanni, diario, «prima mi dicevi che…», modalità privata), le novità della conversazione, notizie per argomento, cucina passo passo, giochi, ripasso, laboratorio canzoni, comandi tuoi, estensioni (MCP) e Home Assistant. Lo «Smart Turn» (un potere nuovo) richiede solo `onnxruntime`, che il backend per Windows installa; resta spento di fabbrica e si accende con `powers: {smart_turn: true}`.
+- **Non c'è la finestra Impostazioni** (non c'è mai stata): le nuove pagine (cosa sa di te, carattere, come vuoi le risposte, comandi tuoi, Home Assistant, backup, estensioni) sono solo per Mac. Su Windows i poteri si accendono e spengono in `config.yaml` con una sezione `powers:`, per esempio `powers: {extensions: true}`. Il file si apre dal menu dell'icona, voce **«Apri la configurazione»**.
+- **Home Assistant** funziona anche qui: nel `config.yaml` togli il `#` dalla riga `homeassistant:` (c'è un esempio commentato sotto `tools:`, in `windows/config.windows.yaml`) e scrivi l'indirizzo; il token (da solo, niente altro) va nel file `%USERPROFILE%\.aria\homeassistant_token`. Solo luci, prese e scene.
+- **Solo Mac, come nella 0.4**: telefonate, messaggi, Mail, chiudere app, stampa, ricerca con Spotlight, appunti, scrivere e premere pulsanti, fotocamera, spostare impegni in Calendario, Scorciatoie. Se le chiedi risponde come prima (per esempio «Telefonare non so farlo… posso ricordartelo»): non si rompe niente.
+- **«Leggimi questo articolo»** su Windows non vede la pagina aperta nel browser; le notizie e i libri EPUB della tua cartella sì. La radio si apre nel programma predefinito.
+- **Non provati o non previsti su Windows**: metronomo, accordatore, pratica d'inglese e interprete dipendono dal microfono e dal riconoscimento vocale e vanno verificati su un PC vero.
+- **Non valgono su Windows**: le voci nuove (voce naturale grande, ZONOS3-Mini), l'ascolto in diretta (usa il riconoscimento di Apple).
+
 ## Come è fatta
 
 ```

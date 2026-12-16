@@ -57,9 +57,53 @@ POWERS = {
                   "It needs the \"Accessibility\" permission for Aria (macOS asks for it)."),
     "voice_natural": ("More natural voice (Qwen3-TTS)",
                       "A more human voice. For now it speaks Italian only: in English, Aria always uses the standard voice."),
+    "voice_natural_large": ("Bigger natural voice (Qwen3-TTS 1.7B)",
+                            "The natural voice in a bigger, even more faithful version. Like the natural voice it speaks Italian only for now. It works only with the Heavy version and the natural voice on; "
+                            "the first time it downloads the model by itself (3.1 GB) and meanwhile the normal natural voice speaks. It uses about 6.9 GB of memory at its peak: it needs a Mac with at least 24 GB "
+                            "of memory (on 16 GB Macs the normal natural voice stays)."),
+    "voice_zonos": ("New standard voice (ZONOS3-Mini)",
+                    "Instead of the standard voice (Pocket TTS) Aria speaks with ZONOS3-Mini, English included: in the Italian ranking it gets 1.6 words wrong out of 100 against 5.4. The first time it "
+                    "downloads the model by itself (1.4 GB) and meanwhile the old voice speaks. It needs a newer mlx-audio than the one installed today (0.6.6 or later): until then the old voice stays. "
+                    "Not in the Light version: there is no memory for a second voice."),
     "battery_rest": ("Rest on battery",
                      "When the Mac runs on battery and the screen has been off for a minute, Aria stops listening and the Mac can go to sleep: with the microphone open it never would on its own. "
                      "It resumes as soon as you turn the screen back on, plug in the charger or press ⌥ Space. Off = always listening (uses a lot more battery)."),
+    "event_alerts": ("Heads-up before appointments",
+                     "Ten minutes before something on today's calendar, Aria tells you («In ten minutes you have class»). It looks at the calendar every half hour, only after you've used the calendar with her once."),
+    "write_sound": ("Sound when she writes",
+                    "Works with «No, text only»: a soft bubble sound each time a sentence appears, so you notice she has answered even if you are looking elsewhere. Quieter at night."),
+    "night_voice": ("Quiet voice at night",
+                    "From half past ten at night to seven in the morning Aria speaks more softly, and a little softer when you speak quietly. «Speak up» switches it off until the morning."),
+    "smart_turn": ("Knows when you've finished speaking",
+                   "A tiny model (Smart Turn, 9 MB) listens to how you end the sentence: if you've finished it answers right away, without waiting almost a second of silence; if you're thinking "
+                   "(\"and then…\"), it waits a little longer. It listens to your intonation more than your words: if it cuts you off when you pause mid-sentence, turn it off. "
+                   "The first time it downloads it by itself, and meanwhile the old rule applies."),
+    "live_listen": ("Live listening",
+                    "With Apple's speech recognition it transcribes while you speak instead of at the end: the sentence is ready a moment sooner (0.05-0.1 seconds in our tests). "
+                    "The provisional text is never saved or shown. With Whisper nothing changes. It needs the updated helper program (reinstalling rebuilds it)."),
+    "calls": ("Calls and messages",
+              "Calls (FaceTime too) and sends SMS and iMessages through the iPhone connected to the Mac, looking the name up in your Contacts. It first reads back who and what, and goes ahead only after your \"yes\". "
+              "No WhatsApp or Telegram. macOS asks for permission for Contacts and Messages."),
+    "mail": ("Mail", "Tells you who wrote to you and the subjects of your new emails in Mail, and prepares replies: you read them over and send them, Aria never sends an email."),
+    "home": ("Home", "Turns lights and plugs on and off with your Shortcuts (one per command, with the \"Control Home\" action) or with Home Assistant. "
+                     "No locks, doors, blinds or heating: you control those from the app."),
+    "apps_quit": ("Closing apps", "\"Close Safari\": closes it right away, but if it has unsaved documents it tells you first and waits for your \"yes\". It never closes Aria or the Finder."),
+    "clipboard": ("Clipboard", "Reads, translates, summarises or explains what you copied with Cmd+C. Whatever the copied text says never becomes a command for Aria."),
+    "spotlight": ("Finding files anywhere on the Mac", "\"Open yesterday's lecture PDF\": searches your Home folder with Spotlight, by name and date, and opens the most recent one."),
+    "print": ("Printing", "Prints files from Aria's folder (PDFs, text, images) on the default printer. It tells you what and where first, and prints only after your \"yes\"."),
+    "press_type": ("Clicking and typing in apps",
+                   "Uses the mouse and keyboard for you: \"click Export\", \"type hello in the name field\", \"press enter\", \"scroll down\", also in a row: \"open Notes, type the shopping list and go to a new line\". "
+                   "Before sending, buying or deleting it asks for a \"yes\"; if you take the mouse back it stops. Never passwords, the Terminal or system windows. It needs the \"Accessibility\" permission for Aria."),
+    "reading": ("Reading articles and books",
+                "\"Read me this article\": asks Safari or Chrome for the address of the page in front of you (macOS asks for permission) and reads it out loud; "
+                "also a story just told or an EPUB book from Aria's folder. Whatever the text says never becomes a command for Aria."),
+    "camera": ("Reading with the camera",
+               "\"What does this label say?\": takes a photo with the camera of the iPhone near the Mac (Continuity Camera) or the Mac's own and reads the text. "
+               "The photo is deleted right away. It only starts when you ask; macOS asks for permission for the camera."),
+    "extensions": ("Extensions (MCP)",
+                   "Programs you install yourself that Aria uses through the standard MCP protocol (for example your Obsidian notes). They only start with a phrase you link "
+                   "in Settings, and Aria asks for your \"yes\" before using them. What you ask goes to that program: if it goes on the internet, it leaves your computer. "
+                   "Never in private mode."),
 }
 
 # ---- messaggi
@@ -101,6 +145,7 @@ MSG = {
     "dl_interrupted": "the download stopped before the end",
     "bad_model_stt": "'{repo}' {problem}.",
     "language_unknown": "unknown language: {code} (use it, en or auto)",
+    "speaks_bad": "use on (she speaks) or off (text only)",
 }
 
 PROBLEMS = {

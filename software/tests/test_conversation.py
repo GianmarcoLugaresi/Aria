@@ -137,6 +137,7 @@ def build(script, stt_lines, barge_in=False):
     a._bi_stt = False                                                       # niente interruzione a parole nei test (userebbe il programma vero del Mac)
     a._voice_check = False                                                  # niente riascolto della voce (Apple) nei test: userebbe il programma vero del Mac
     a._hour = lambda: 15                                                    # di pomeriggio: di notte Aria non fa domande personali (e i test non devono dipendere da quando girano)
+    a._rng.seed(0)                                                          # la regia tira a sorte (domande nelle chiacchiere, reazioni): sempre la stessa sorte
     return a, hub, llm, tts, spk, tools
 
 

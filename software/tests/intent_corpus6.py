@@ -55,7 +55,7 @@ POS6 = [
     ("Mandagli un messaggio che sto arrivando", {"NON_SO"}, []),
     ("Compra due biglietti per il cinema", {"NON_SO"}, []),
     ("Accendi il riscaldamento", {"NON_SO"}, []),
-    ("Stampa la ricetta", {"NON_SO"}, []),
+    ("Stampa la ricetta", {"STAMPA"}, ["ricetta"]),
     ("Registra quello che dico", {"NON_SO"}, []),
     ("Quanto spazio mi rimane sul Mac?", {"SISTEMA"}, []),
     ("Siamo connessi al wifi?", {"SISTEMA"}, []),

@@ -15,15 +15,24 @@ import operator
 import os
 import re
 import time
+import traceback
 from typing import Awaitable, Callable
 
 import httpx
 
 from . import i18n, speech_en, timeparse_en
 from .filetools import FILE_TOOLS, FileTools
+from .giorno import DAILY_TOOLS, DailyTools
+from .memoria import MEMO_TOOLS, MemoryTools
 from .macos import MacError
 from .powers import ASK, POWER_TOOLS, PowerTools
 from .screen import ScreenTools
+from .macplus import MAC_TOOLS, MacTools
+from .mani import HandsTools
+from .sapere import SAPERE_TOOLS, KnowTools
+from .musicale import MUSIC_TOOLS, MusicTools
+from .canzoni import SONG_TOOLS, SongTools
+from .estensioni import ExtTools
 from .timeparse import parse_when, say_when
 from .workspace import WorkspaceError
 from .textutil import ToolCall, normalize, pick
@@ -235,7 +244,8 @@ def day_part(now: dt.datetime | None = None) -> str:
 
 # ------------------------------------------------------------------------------- Tools
 # strumenti la cui risposta e' gia' una frase pronta da dire: si legge direttamente, senza passare dal modello
-SPEAK_VERBATIM = {"METEO", "TIMER", "TIMER_STATO", "TIMER_ANNULLA", "CALCOLA", "CONVERTI", "DATA", "CASO", "AIUTO", "TRADUCI", "RICORDA", "DIMENTICA", "ORA", "MEMORIA", "SCHERMO"} | FILE_TOOLS | POWER_TOOLS
+SPEAK_VERBATIM = {"METEO", "TIMER", "TIMER_STATO", "TIMER_ANNULLA", "CALCOLA", "CONVERTI", "DATA", "CASO", "AIUTO", "TRADUCI", "RICORDA", "DIMENTICA", "ORA", "MEMORIA", "SCHERMO"} | FILE_TOOLS | POWER_TOOLS | DAILY_TOOLS | MEMO_TOOLS | MAC_TOOLS | SAPERE_TOOLS | MUSIC_TOOLS | SONG_TOOLS
+LONG_OUTPUT = {"BRIEFING"}                              # risposte che possono superare i 900 caratteri
 # Gli UNICI strumenti che il chatbot puo' lanciare da solo con [[NOME: ...]]. Tutto il resto (file, Mac) parte solo da una richiesta dell'utente
 # riconosciuta a monte: un testo trovato sul web non puo' far fare niente ad Aria.
 MODEL_TOOLS = {"CERCA", "WIKI", "METEO", "TIMER", "CALCOLA", "RICORDA", "ORA", "MEMORIA"}
@@ -249,13 +259,16 @@ NEED_CITY = "@CITTA"                                   # il meteo non sa dove ab
 FAILURES = ("Non ", "Su Wikipedia non", "Nessun ", "Strumento")
 
 
-class Tools(FileTools, PowerTools, ScreenTools):
+class Tools(DailyTools, MemoryTools, FileTools, PowerTools, ScreenTools, MacTools, KnowTools, MusicTools, SongTools, ExtTools, HandsTools):
     def __init__(self, cfg: dict, memory=None, on_timer: Callable[[str], Awaitable[None]] | None = None,
                  client: httpx.AsyncClient | None = None):
         self.cfg, self.memory, self.on_timer = cfg, memory, on_timer
         self.http = client or httpx.AsyncClient(timeout=8.0, headers={"User-Agent": "Aria/0.2 (personal voice assistant; local use) python-httpx"})
         self.timers: dict[int, asyncio.Task] = {}
         self.timer_meta: dict[int, tuple[float, str]] = {}      # id -> (quando scatta, etichetta): per «quanto manca?» e «annulla il timer»
+        self.events: dict[int, dict] = {}                      # id -> {"id", "kind", "label", "payload", "due"}: cose pianificate che NON sono timer (pomodoro, abitudini, sveglia gentile, avvisi)
+        self._eid: dict[int, str] = {}                         # id interno -> id su disco (per togliere proprio quella voce da timers.json)
+        self.on_event: Callable[[str, str, dict], Awaitable[None]] | None = None   # (tipo, frase da dire, dati): lo imposta Aria (main.py)
         self._tid = 0
 
     async def run(self, call: ToolCall) -> str:
@@ -268,6 +281,8 @@ class Tools(FileTools, PowerTools, ScreenTools):
               "MUSICA": self._musica, "VOLUME": self._volume, "APRI_APP": self._apri_app, "WEB": self._web, "MAPPA": self._mappa,
               "SCORCIATOIA": self._scorciatoia, "SCORCIATOIA_OK": self._scorciatoia_ok, "SCORCIATOIE": self._scorciatoie,
               "DOCUMENTO": self._documento, "BRIEFING": self._briefing, "NON_SO": self._non_so, "SCHERMO": self._schermo, "SISTEMA": self._sistema}.get(call.name)
+        if fn is None:
+            fn = self._extra_tools().get(call.name)                # le funzioni nuove (giorno.py, …): ogni modulo ha la sua tabella TOOLS
         if fn is None:
             return i18n.pick(f"Strumento '{call.name}' sconosciuto.", f"Unknown tool '{call.name}'.")
         try:
@@ -282,9 +297,19 @@ class Tools(FileTools, PowerTools, ScreenTools):
             log.warning("strumento %s: errore di rete %s", call.name, e)
             return i18n.pick(OFFLINE, OFFLINE_EN)
         except Exception as e:                                  # noqa: BLE001
-            log.exception("strumento %s fallito", call.name)
-            return i18n.pick(f"Non ci sono riuscita: {e}", f"I couldn't do it: {e}")
-        return out[:1500 if call.name == "BRIEFING" else 900]
+            # Il messaggio dell'errore non si dice e non si registra: potrebbe contenere testo di altri (una pagina, un feed, un libro) o dettagli
+            # tecnici senza senso a voce («module 'os' has no attribute…»). Nel registro: il tipo e le righe del programma, che bastano per capire.
+            log.error("strumento %s fallito: %s\n%s", call.name, type(e).__name__, "".join(traceback.format_tb(e.__traceback__))[-3000:])
+            return i18n.pick("Non ci sono riuscita, scusa: qualcosa è andato storto.", "I couldn't do it, sorry: something went wrong.")
+        return out[:1500 if call.name in LONG_OUTPUT else 900]
+
+    def _extra_tools(self) -> dict:
+        """Nome -> metodo per le funzioni dei moduli aggiunti come mixin: ognuno dichiara `TOOLS = {"NOME": "_metodo"}`."""
+        out = {}
+        for klass in type(self).__mro__:
+            for name, meth in (klass.__dict__.get("TOOLS") or {}).items():
+                out.setdefault(name, getattr(self, meth))
+        return out
 
     # --- semplici
     async def _now(self, arg: str) -> str:
@@ -369,11 +394,13 @@ class Tools(FileTools, PowerTools, ScreenTools):
     async def _aiuto(self, _arg: str) -> str:
         from . import everyday
         from . import profiles as P
-        return everyday.help_text(P.get_powers(self.cfg.get("_config_path")))
+        return everyday.help_text({k: self._on(k) for k in P.POWERS})          # (self._on: vale anche `powers:` nel file di configurazione, come su Windows)
 
     async def _remember(self, arg: str) -> str:
         if not self.memory:
             return i18n.pick("Memoria disattivata.", "Memory is turned off.")
+        if self.memory.private:                                                 # modalita' privata: lo dice, non finge di ricordare
+            return self.private_refusal()
         if self.memory.add_fact(arg):
             return i18n.pick("Va bene, me lo ricordo.", "Okay, I'll remember that.")
         return i18n.pick("Lo sapevo già.", "I already knew that.")
@@ -401,15 +428,13 @@ class Tools(FileTools, PowerTools, ScreenTools):
             w = parse_when(dur_txt, now) if dur_txt.strip() else None
             if w and w.has_time:
                 at = w.dt
+                if re.search(r"\b(?:sveglia|svegliami|wake|alarm)\b", normalize(dur_txt)):
+                    from .giorno import morning_alarm
+                    at = morning_alarm(at, dur_txt, now)                         # «sveglia alle 6» e' di mattina (le regole degli orari direbbero le 18)
                 sec = max(1, int((at - now).total_seconds()))
             else:
                 return f"{ASK}|TIMER||" + i18n.pick("Per quanto tempo, o a che ora?", "For how long, or at what time?")
-        self._tid += 1
-        tid = self._tid
-        due = time.time() + sec
-        self.timers[tid] = asyncio.create_task(self._fire(tid, sec, label, due))
-        self.timer_meta[tid] = (due, label)
-        self._save_timers(add=(tid, due, label))
+        self.schedule(time.time() + sec, "timer", label)
         if i18n.is_en():
             todo = label.startswith(("to ", "that "))
             if at is not None:
@@ -439,15 +464,72 @@ class Tools(FileTools, PowerTools, ScreenTools):
         """Annulla un timer SUBITO (anche se il suo compito non e' ancora partito) e lo toglie dal disco: altrimenti ripartirebbe alla prossima apertura."""
         task = self.timers.pop(tid, None)
         due, _label = self.timer_meta.pop(tid, (None, ""))
+        ev = self.events.pop(tid, None)
+        eid = self._eid.pop(tid, None)
         if task:
             task.cancel()
-        if due is not None:
-            self._save_timers(remove=due)
+        if ev is not None and due is None:
+            due = ev["due"]
+        if due is not None or eid:
+            self._save_timers(remove=due, remove_id=eid)
+
+    # ---- pianificatore: timer, sveglie e tutto quello che deve succedere a un'ora precisa
+    def schedule(self, due: float, kind: str = "timer", label: str = "", payload: dict | None = None, persist: bool = True) -> int:
+        """Arma qualcosa per l'ora `due` (time.time()). kind «timer» = il timer di sempre (si annuncia con on_timer); gli altri tipi (pomodoro, abitudine,
+        sveglia_gentile, avviso…) passano da `_ev_<tipo>` e poi da on_event. `persist`: sta anche su disco (timers.json) e si riarma al riavvio."""
+        import uuid
+        self._tid += 1
+        tid = self._tid
+        eid = uuid.uuid4().hex[:12]
+        self._eid[tid] = eid
+        if kind == "timer":
+            self.timer_meta[tid] = (due, label)
+        else:
+            self.events[tid] = {"id": eid, "kind": kind, "label": label, "payload": dict(payload or {}), "due": due}
+        self.timers[tid] = asyncio.create_task(self._fire(tid, max(0.0, due - time.time()), label, due))
+        if persist:
+            entry = {"id": eid, "due": due, "label": label}
+            if kind != "timer":
+                entry.update(kind=kind, payload=dict(payload or {}))
+            self._save_timers(add=entry)
+        return tid
+
+    def events_of(self, kind: str) -> list[tuple[int, dict]]:
+        """Le cose armate di un certo tipo, dalla prima che scatta."""
+        return sorted(((tid, ev) for tid, ev in self.events.items() if ev["kind"] == kind and tid in self.timers), key=lambda x: x[1]["due"])
+
+    def cancel_events(self, kind: str, match=None) -> int:
+        n = 0
+        for tid, ev in self.events_of(kind):
+            if match is None or match(ev):
+                self._drop_timer(tid)
+                n += 1
+        return n
+
+    async def _run_event(self, ev: dict) -> None:
+        """È arrivata l'ora di qualcosa che non è un timer: il suo modulo decide cosa dire (e se armare il passo dopo), poi Aria lo dice."""
+        handler = getattr(self, f"_ev_{ev['kind']}", None)
+        text = ""
+        if handler is not None:
+            try:
+                text = await handler(ev["label"], ev["payload"]) or ""
+            except Exception:                                                  # noqa: BLE001
+                log.exception("evento %s non riuscito", ev["kind"])
+                return
+        if self.on_event is not None:
+            await self.on_event(ev["kind"], text, ev["payload"])
 
     async def _timer_stato(self, arg: str) -> str:
         """«quanto manca al timer?», «che timer ho?»"""
         live = self._live_timers()
+        if not live and self.events_of("pomodoro"):
+            return await self._pomodoro("stato")                                    # «quanto manca?» col pomodoro in corso
         if not live:
+            gentle = self.events_of("sveglia_gentile")
+            if gentle:                                                              # «che sveglie ho?»: anche la sveglia gentile
+                from .timeparse import say_when
+                when = dt.datetime.fromtimestamp(gentle[0][1]["due"])
+                return i18n.pick(f"Hai la sveglia gentile {say_when(when, True, dt.datetime.now())}.", f"You have the gentle alarm {say_when(when, True, dt.datetime.now())}.")
             return i18n.pick("Non hai nessun timer attivo.", "You don't have any active timers.")
         now = time.time()
         want = normalize(arg)
@@ -465,7 +547,11 @@ class Tools(FileTools, PowerTools, ScreenTools):
     async def _timer_annulla(self, arg: str) -> str:
         """«annulla il timer», «ferma la sveglia della pasta», «cancella tutti i timer»"""
         live = self._live_timers()
+        if not live and self.events_of("pomodoro") and not re.search(r"\bsveglia|alarm\b", normalize(arg)):
+            return await self._pomodoro("stop")                                     # «ferma il timer» col pomodoro in corso
         if not live:
+            if self.cancel_events("sveglia_gentile"):                               # «togli la sveglia»: c'era solo quella gentile
+                return i18n.pick("Fatto, ho tolto la sveglia.", "Done, I've removed the alarm.")
             return i18n.pick("Non c'è nessun timer attivo.", "There's no active timer.")
         want = normalize(arg)
         if re.search(r"\b(?:tutti|tutte|all|every)\b", want):
@@ -485,33 +571,51 @@ class Tools(FileTools, PowerTools, ScreenTools):
         return i18n.pick("Fatto, ho annullato il timer", "Done, I've cancelled the timer") + ((i18n.pick(f" per {pick_[0][2]}.", f" for {pick_[0][2]}.")) if len(pick_) == 1 and pick_[0][2] else ".")
 
     async def _fire(self, tid: int, sec: float, label: str, due: float | None = None) -> None:
+        due = time.time() + sec if due is None else due
+        fired = False
         try:
-            await asyncio.sleep(sec)
-            if self.on_timer:
+            while (left := due - time.time()) > 0:
+                await asyncio.sleep(min(left, 30.0))                         # a pezzi, sull'orologio vero: asyncio conta solo il tempo da sveglio, cosi' dopo uno stop del Mac scatta subito
+            fired = True
+            self.timers.pop(tid, None)                                       # (scattato: non e' piu' «attivo» mentre lo si annuncia)
+            ev = self.events.get(tid)
+            if ev is not None:
+                await self._run_event(ev)
+            elif self.on_timer:
                 await self.on_timer(label or i18n.pick("il tempo che avevi chiesto", "the time you asked for"))
         finally:
             self.timers.pop(tid, None)
             self.timer_meta.pop(tid, None)
-            self._save_timers(remove=due)
+            self.events.pop(tid, None)
+            eid = self._eid.pop(tid, None)
+            if fired:                                                        # chiusura di Aria (compito annullato): resta su disco e si riarma alla prossima apertura
+                self._save_timers(remove=due, remove_id=eid)
 
     # ---- timer che sopravvivono al riavvio
     def _timers_path(self) -> str | None:
         d = self.cfg.get("data_dir")
         return os.path.join(d, "timers.json") if d else None
 
-    def _save_timers(self, add: tuple | None = None, remove: float | None = None) -> None:
+    def _save_timers(self, add: tuple | dict | None = None, remove: float | None = None, remove_id: str | None = None) -> None:
         path = self._timers_path()
         if not path:
             return
         try:
-            items = json.load(open(path)) if os.path.exists(path) else []
+            items = []
+            if os.path.exists(path):
+                with open(path, encoding="utf-8") as f:
+                    items = json.load(f)
+            items = [i for i in items if isinstance(i, dict) and isinstance(i.get("due"), (int, float))] if isinstance(items, list) else []
         except (OSError, ValueError):
             items = []
         if add:
-            items.append({"due": add[1], "label": add[2]})
-        if remove is not None:
-            items = [i for i in items if abs(i["due"] - remove) > 0.5]
+            items.append(add if isinstance(add, dict) else {"due": add[1], "label": add[2]})
+        if remove_id and any(i.get("id") == remove_id for i in items):
+            items = [i for i in items if i.get("id") != remove_id]                  # (due sveglie alla stessa ora: si toglie solo quella giusta)
+        elif remove is not None:
+            items = [i for i in items if i.get("id") or abs(i["due"] - remove) > 0.5]
         try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
             tmp = path + ".tmp"
             with open(tmp, "w") as f:                                       # (file nuovo e poi scambio: se Aria si chiude a meta' scrittura le sveglie non si perdono)
                 json.dump([i for i in items if i["due"] > time.time() - 600], f)
@@ -520,23 +624,41 @@ class Tools(FileTools, PowerTools, ScreenTools):
             log.debug("timer non salvati: %s", e)
 
     async def restore_timers(self) -> int:
-        """Riarma i timer rimasti (chiamato all'avvio). Uno scaduto da poco viene annunciato subito, uno molto vecchio si butta."""
+        """Riarma i timer rimasti (chiamato all'avvio). Uno scaduto da poco viene annunciato subito, uno molto vecchio si butta.
+        I file di prima (solo «due» e «label») valgono ancora: sono timer."""
         path = self._timers_path()
-        if not path or not os.path.exists(path):
-            return 0
-        try:
-            items = json.load(open(path))
-        except (OSError, ValueError):
-            return 0
         n = 0
-        for i in items:
+        items = []
+        if path and os.path.exists(path):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    items = json.load(f)
+            except (OSError, ValueError):
+                items = []
+        for i in items if isinstance(items, list) else []:
+            if not isinstance(i, dict) or not isinstance(i.get("due"), (int, float)):
+                continue
             left = i["due"] - time.time()
             if left < -600:
                 continue
             self._tid += 1
-            self.timers[self._tid] = asyncio.create_task(self._fire(self._tid, max(1.0, left), i.get("label", ""), i["due"]))
-            self.timer_meta[self._tid] = (i["due"], i.get("label", ""))
+            tid = self._tid
+            kind = i.get("kind") or "timer"
+            if i.get("id"):
+                self._eid[tid] = i["id"]
+            if kind == "timer":
+                self.timer_meta[tid] = (i["due"], i.get("label", ""))
+            else:
+                self.events[tid] = {"id": i.get("id") or "", "kind": kind, "label": i.get("label", ""), "payload": i.get("payload") or {}, "due": i["due"]}
+            self.timers[tid] = asyncio.create_task(self._fire(tid, max(1.0, left), i.get("label", ""), i["due"]))
             n += 1
+        for klass in type(self).__mro__:                                   # i moduli che ricalcolano da soli il prossimo appuntamento (abitudini, avvisi del calendario)
+            rearm = klass.__dict__.get("_rearm")
+            if rearm is not None:
+                try:
+                    n += rearm(self) or 0
+                except Exception:                                          # noqa: BLE001
+                    log.exception("riarmo di %s non riuscito", klass.__name__)
         return n
 
     # --- meteo (Open-Meteo: gratuito, senza chiave)

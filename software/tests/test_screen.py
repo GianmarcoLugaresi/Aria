@@ -406,7 +406,7 @@ def test_stage_directions_are_not_spoken_but_normal_emphasis_is_kept():
     from aria import style
     out = style.strip_markdown("*La voce si abbassa, calda e morbida, come se stesse sussurrando.* Non posso farti un caffè. Va *proprio* bene (sorride) e **molto**")
     assert out == "Non posso farti un caffè. Va proprio bene e molto"
-    assert intent.detect("Leggimi le mail non lette") == ToolCall("NON_SO", "inbox") and intent.detect("Leggimi il file della spesa").name == "LEGGI"
+    assert intent.detect("Leggimi le mail non lette") == ToolCall("POSTA", "") and intent.detect("Leggimi il file della spesa").name == "LEGGI"
 
 
 def test_things_that_exist_only_on_screen_go_to_the_screen_tool_even_when_it_is_off_so_aria_answers_honestly():
@@ -447,6 +447,77 @@ async def test_when_the_permission_keeps_failing_aria_explains_the_stale_entry_a
     assert first == S.NO_PERMISSION and t.ocr.proc is None                    # (il prossimo controllo lo fa un processo nuovo)
     second = await t._schermo("leggi|")
     assert second == S.NO_PERMISSION_AGAIN and "meno" in second and len(opened) == 2
+
+
+def _no_permission_tools(tmp_path, monkeypatch):
+    t, _ = make(tmp_path, monkeypatch, {"screen_mac": True}, ocr=FakeOCR(SCREEN, allowed=False))
+    t.cfg["_config_path"] = str(tmp_path / "config.yaml")
+    return t
+
+
+async def test_after_an_update_the_old_screen_entry_is_removed_once_per_app_version(tmp_path, monkeypatch):
+    """Dal vivo (0.4 -> 0.5): l'elenco mostrava Aria accesa, ma macOS non la riconosceva piu' (firma diversa) e Aria chiedeva il permesso di continuo.
+    Ora toglie da sola la voce vecchia, una volta sola per versione dell'app, e lo dice; con la stessa versione non la tocca piu' (un permesso
+    appena dato, che chiede di riaprire Aria, non va cancellato)."""
+    exe = tmp_path / "Aria"
+    exe.write_bytes(b"app")
+    monkeypatch.setenv("ARIA_APP_BUNDLE_ID", "it.aria.assistente")
+    monkeypatch.setenv("ARIA_APP_EXE", str(exe))
+    monkeypatch.setattr(S.sys, "platform", "darwin")
+    resets, opened = [], []
+
+    async def fake_reset(bid):
+        resets.append(bid)
+        return True
+
+    async def fake_pane():
+        opened.append(1)
+    monkeypatch.setattr(S, "_reset_screen_permission", fake_reset)
+    monkeypatch.setattr(S, "_open_privacy_pane", fake_pane)
+    t = _no_permission_tools(tmp_path, monkeypatch)
+    assert await t.run(ToolCall("SCHERMO", "leggi|")) == S.NO_PERMISSION_RESET and resets == ["it.aria.assistente"] and opened == [1]
+    assert (tmp_path / ".permesso-schermo").read_text(encoding="utf-8").startswith("it.aria.assistente ")
+    assert await t.run(ToolCall("SCHERMO", "leggi|")) == S.NO_PERMISSION_AGAIN and len(resets) == 1           # stessa Aria aperta: mai di nuovo
+    again = _no_permission_tools(tmp_path, monkeypatch)                                                       # Aria riaperta, stessa versione
+    assert await again.run(ToolCall("SCHERMO", "leggi|")) == S.NO_PERMISSION and len(resets) == 1
+    exe.write_bytes(b"app aggiornata")                                                                         # un aggiornamento: un'altra volta sola
+    updated = _no_permission_tools(tmp_path, monkeypatch)
+    assert await updated.run(ToolCall("SCHERMO", "leggi|")) == S.NO_PERMISSION_RESET and len(resets) == 2
+
+
+async def test_the_old_entry_is_left_alone_without_the_app_and_a_failed_or_private_cleanup_keeps_the_usual_message(tmp_path, monkeypatch):
+    monkeypatch.setattr(S.sys, "platform", "darwin")
+    resets = []
+
+    async def fake_reset(bid):
+        resets.append(bid)
+        return False                                                       # tccutil non riuscito: si spiega come prima
+
+    async def fake_pane():
+        pass
+    monkeypatch.setattr(S, "_reset_screen_permission", fake_reset)
+    monkeypatch.setattr(S, "_open_privacy_pane", fake_pane)
+    t = _no_permission_tools(tmp_path, monkeypatch)
+    assert await t.run(ToolCall("SCHERMO", "leggi|")) == S.NO_PERMISSION and resets == []          # senza l'app (prove, terminale): niente
+    exe = tmp_path / "Aria"
+    exe.write_bytes(b"app")
+    monkeypatch.setenv("ARIA_APP_EXE", str(exe))
+    monkeypatch.setenv("ARIA_APP_BUNDLE_ID", "it.aria.assistente; rm -rf ~")                           # un nome strano non arriva mai al comando
+    assert await _no_permission_tools(tmp_path, monkeypatch).run(ToolCall("SCHERMO", "leggi|")) == S.NO_PERMISSION and resets == []
+    monkeypatch.setenv("ARIA_APP_BUNDLE_ID", "it.aria.assistente")
+    private = _no_permission_tools(tmp_path, monkeypatch)
+    private.memory.set_private(True)
+    msg = await private.run(ToolCall("SCHERMO", "leggi|"))
+    assert msg == S.NO_PERMISSION and "meno" in msg and resets == ["it.aria.assistente"]
+    assert not (tmp_path / ".permesso-schermo").exists()                    # modalita' privata: nessun file nuovo
+    assert "voce di una versione vecchia" in S.NO_PERMISSION and "older version" in S.NO_PERMISSION_EN
+
+
+async def test_the_real_permission_cleanup_never_runs_during_tests():
+    from aria import macos
+    assert await S._reset_screen_permission("it.aria.assistente") is False
+    assert macos.BLOCKED[-1][:3] == ["/usr/bin/tccutil", "reset", "ScreenCapture"]
+    macos.BLOCKED.clear()
 
 
 def test_pointing_at_every_place_a_word_appears_looks_at_the_screen_not_at_the_documents():

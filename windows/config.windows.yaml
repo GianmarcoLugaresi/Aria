@@ -41,6 +41,9 @@ brains:
 
 tools:
   web_search: {kind: ddgs, searxng_url: null, max_results: 4}
+  # Luci, prese e scene con Home Assistant (togli il # qui sotto e metti il tuo indirizzo; fuori casa serve https). Il token (dal tuo profilo di
+  # Home Assistant, «Token di accesso a lunga vita») va da solo nel file %USERPROFILE%\.aria\homeassistant_token. Serrature, porte e riscaldamento mai.
+  # homeassistant: {url: "http://192.168.1.20:8123"}
 
 memory: {enabled: true, max_facts_in_prompt: 6, history_turns: 6}
 

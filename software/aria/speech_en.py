@@ -225,6 +225,13 @@ def speechify(text: str) -> str:
 
     t = re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", lambda m: " dot ".join(num_words(int(x)) for x in m.group(0).split(".")), t)       # 192.168.1.1 (prima delle versioni)
     t = re.sub(r"(?<![\d.])(?:(1)[-. ])?(\d{3})[-. ](\d{3})[-. ](\d{4})(?!\d)(?!\.\d)", lambda m: ", ".join(_digits(g) for g in m.groups() if g), t)           # 555-123-4567 a cifre
+    def service_number(m):                                                            # «call 911», «text 988», «on 116 123»: i numeri di servizio si dicono a cifre
+        word = m.group(1).lower()
+        if word in ("or", "on") and not re.search(r"\b(?:call|text|dial|ring|emergency|number|helpline|lifeline|samaritans)\b", m.string[max(0, m.start() - 60):m.start()], re.I):
+            return m.group(0)                                                           # «on 365 days», «2 or 300»: numeri normali
+        return m.group(1) + m.group(2) + ", ".join(_digits(g) for g in m.group(3).split())
+    t = re.sub(r"\b(call|text|dial|ring|on|number|or|line)([:,]?\s+)(\d{3}(?:\s\d{3})?)(?![\d%\-]|[.,]\d)(?!\s*(?:percent|degrees|dollars|euros|pounds|people|times|years|miles|feet|days|weeks|months|hours|minutes|occasions|pages|points)\b)",
+               service_number, t, flags=re.I)
     t = re.sub(r"(?<![\d.-])(\d{3})-(\d{4})(?!\d)(?!\.\d)(?!-)", lambda m: f"{_digits(m.group(1))}, {_digits(m.group(2))}", t)                       # 555-0134
 
     def numdate(m) -> str:

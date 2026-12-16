@@ -96,6 +96,16 @@ def tone(freqs: list[float], dur: float = 0.09, sr: int = 16000, vol: float = 0.
     return np.concatenate(parts)
 
 
+def bubble(sr: int = 24000, vol: float = 0.25, pitch: float = 1.0) -> np.ndarray:
+    """Una bollicina: sale di tono e si spegne subito (90 millesimi di secondo). E' il suono di Aria quando scrive e non puo' parlare (solotesto.py)."""
+    dur = 0.09
+    t = np.arange(int(sr * dur)) / sr
+    f = pitch * (420.0 + 640.0 * (t / dur) ** 0.7)
+    env = np.minimum(1.0, t / 0.004) * np.exp(-t / 0.024) * np.minimum(1.0, (dur - t) / 0.012)
+    x = np.sin(2 * np.pi * np.cumsum(f) / sr) * env
+    return (x / max(1e-6, float(np.abs(x).max())) * vol * 32767).astype(np.int16)
+
+
 CHIME_WAKE = [660.0, 880.0]
 CHIME_DONE = [660.0, 520.0]
 CHIME_ERROR = [330.0, 247.0]

@@ -31,7 +31,7 @@ POS7 = [
     ("Potresti leggermi cosa c'è scritto in questa pagina?", {"SCHERMO"}, []),
     ("Mi faresti vedere dov'è l'icona delle impostazioni?", {"SCHERMO"}, ["impostazioni"]),
     ("Vorrei telefonare a mia sorella, puoi farlo tu?", {"NON_SO"}, []),
-    ("Sarebbe carino se accendessi le luci del salotto", {"NON_SO"}, []),
+    ("Sarebbe carino se accendessi le luci del salotto", {"CASA"}, ["on|", "salotto"]),
     ("Mi potresti stampare questo documento?", {"NON_SO"}, []),
     ("Avrei voglia di un po' di musica rilassante", {"MUSICA"}, []),
 ]

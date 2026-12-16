@@ -53,7 +53,7 @@ _BREAK_EN = {"and", "that", "but", "because", "so", "then", "with", "for", "if",
 _BREAK = {"e", "che", "ma", "perché", "perche", "quindi", "poi", "così", "cosi", "con", "per", "se", "quando", "mentre", "dove", "come", "finché", "finche", "anche", "oppure", "senza", "fino"}
 
 
-def split_long(text: str, maxc: int = 52) -> list[str]:
+def split_long(text: str, maxc: int = 52, lang: str | None = None) -> list[str]:
     """Pocket TTS taglia e mangia le parole nelle frasi lunghe (misurato: 11 frasi su 16 da 90-120 caratteri uscivano tagliate; i pezzi sotto i ~55 caratteri no). Si spezza dove si
     respirerebbe: alla virgola, o prima di una congiunzione/preposizione, cercando pezzi di lunghezza simile. I pezzi in mezzo finiscono con la virgola (il tono resta «sospeso»)."""
     words = text.split()
@@ -63,7 +63,7 @@ def split_long(text: str, maxc: int = 52) -> list[str]:
     for i in range(2, len(words) - 1):
         cum = len(" ".join(words[:i]))
         strong = words[i - 1][-1:] in ",;:.!?…"
-        if not strong and words[i].lower().strip(",;:") not in (_BREAK_EN if i18n.is_en() else _BREAK):
+        if not strong and words[i].lower().strip(",;:") not in (_BREAK_EN if (lang or i18n.language()) == "en" else _BREAK):
             continue
         cost = abs(cum - (len(text) - cum)) + (0 if strong else 14)
         if cost < best_cost:
@@ -75,7 +75,7 @@ def split_long(text: str, maxc: int = 52) -> list[str]:
     a, b = " ".join(words[:best]), " ".join(words[best:])
     if a[-1:].isalnum() or a[-1:] in "»\"')":
         a += ","
-    return split_long(a, maxc) + split_long(b, maxc)
+    return split_long(a, maxc, lang) + split_long(b, maxc, lang)
 
 
 def split_sentence(text: str) -> list[str] | None:

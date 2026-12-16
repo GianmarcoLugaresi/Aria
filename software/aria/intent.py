@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 import re
+import sys
 
 from . import i18n, intent_en
 from .phrasing import canonical
@@ -791,8 +792,25 @@ def merge_slot(slot: ToolCall, answer: str) -> ToolCall:
         return ToolCall("PROMEMORIA", "!" + slot.arg)                                      # «senza orario»: lo crea senza data
     if slot.name in ("PROMEMORIA", "EVENTO"):
         return ToolCall(slot.name, f"{slot.arg} {ans}".strip())
-    if slot.name in ("LISTA", "SCRIVI"):
+    if slot.name in ("LISTA", "SCRIVI", "POSTO", "DIARIO", "PAROLA", "MANI_SCELTA"):
         return ToolCall(slot.name, f"{slot.arg}|{ans}")
+    if slot.name == "MANI_TESTO":                                                          # il testo da scrivere, com'e' («come stai?» tiene il punto di domanda)
+        return ToolCall(slot.name, f"{slot.arg}|{answer.strip()}")
+    if slot.name == "CANZONE":                                                             # SAPERE-08: il verso (o il titolo) detto com'e', anche con «?»
+        from .intent_sapere import strip_courtesy
+        return ToolCall("CANZONE", f"{slot.arg}|{re.sub(r'[|]+', '/', strip_courtesy(answer.strip())).rstrip('.')}")
+    if slot.name == "MESSAGGIO":                                                           # MAC-02
+        if slot.arg.startswith("\x1f"):                                                    # «A chi scrivo?» -> chi; il testo c'era gia' (macplus.WHO_PENDING)
+            return ToolCall("MESSAGGIO", f"{ans}|{slot.arg[1:]}")
+        text = re.sub(r"^(?:scrivigli|scrivile|digli|dille|diglielo)\s+(?:che\s+)?", "", answer.strip(), flags=re.I)
+        return ToolCall("MESSAGGIO", f"{slot.arg}|{text}")                                 # «Cosa scrivo a Luca?» -> il testo, com'e' (la domanda di conferma lo rilegge)
+    if slot.name == "CHIAMA":
+        return ToolCall("CHIAMA", f"{ans}|{slot.arg}")                                     # «Chi chiamo?» -> chi; resta «video» se lo era
+    if slot.name in ("POSTA_RISPOSTA", "CASA"):
+        return ToolCall(slot.name, f"{slot.arg}|{ans}")
+    if slot.name == "TIMER" and slot.arg:                                                  # GIORNO-03: «A che ora ti sveglio domani?» -> «le sette»: la sveglia del mattino
+        when = ans if re.search(r"\b(?:alle|per le|verso le|ore|tra|fra|domani|domattina|stanotte)\b", normalize(ans)) else "alle " + re.sub(r"^(?:le|l)\s+", "", ans, flags=re.I)
+        return ToolCall("TIMER", f"{slot.arg} {when}")
     return ToolCall(slot.name, ans)                                                        # NOTA, RICERCA, TIMER: la risposta e' tutto il contenuto
 
 
@@ -894,6 +912,10 @@ def _detect(raw: str, files: list[str] | None = None, orig: str = "") -> ToolCal
         return None
     t = normalize(raw)
     t_orig = normalize(orig) if orig else t                                       # il testo come l'ha detto (prima di togliere «mi serve», «devo»…)
+    from . import intent_plus
+    hit = intent_plus.detect_it(raw, t, orig)                                     # le funzioni della 0.5 (cronometro, pomodoro, spese, liste, abitudini, sveglia gentile, voce…)
+    if hit is not None:
+        return hit
 
     m = _REMEMBER.match(raw)
     if m:
@@ -909,7 +931,7 @@ def _detect(raw: str, files: list[str] | None = None, orig: str = "") -> ToolCal
 
     for pat, kind in _NO_SO:
         if kind in ("message", "bookmark", "stopwatch") and pat.match(t):
-            return ToolCall("NON_SO", kind)
+            return intent_plus.from_no_so(kind, t, raw) or ToolCall("NON_SO", kind)
     from . import everyday                                                             # le piccole cose di ogni giorno: dado, conversioni, date, «cosa sai fare?» (prima degli altri: «lancia una moneta» non e' un'app)
     if everyday.chance_kind(raw):
         return ToolCall("CASO", raw)
@@ -917,7 +939,10 @@ def _detect(raw: str, files: list[str] | None = None, orig: str = "") -> ToolCal
     if ck == "unita":
         return ToolCall("CONVERTI", raw)
     if ck == "valuta":
-        return ToolCall("CERCA", normalize(everyday.symbols_to_words(raw)))            # i cambi di oggi non si inventano: si cercano
+        from . import cambi
+        if cambi.supported(raw) and cambi.parse(raw) is not None:
+            return ToolCall("CAMBIO", raw)                                                 # i cambi ufficiali della BCE (GIORNO-14)
+        return ToolCall("CERCA", normalize(everyday.symbols_to_words(raw)))            # bitcoin, rubli: i cambi di oggi non si inventano, si cercano
     if everyday.date_kind(raw):
         return ToolCall("DATA", raw)
     if everyday.help_kind(raw):
@@ -925,7 +950,8 @@ def _detect(raw: str, files: list[str] | None = None, orig: str = "") -> ToolCal
     tr = everyday.translation_request(orig or raw) or everyday.translation_request(raw)                                       # (sul testo com'e': «come si dice grazie mille» perderebbe «grazie mille» come formula di cortesia)
     if tr:
         return ToolCall("TRADUCI", f"{tr[0]}|{tr[1]}")
-    fc = _file_intent(raw, files) or _power_intent(raw, files)
+    from . import intent_mac
+    fc = _file_intent(raw, files) or intent_mac.find_file_it(raw, normalize(raw)) or _power_intent(raw, files)          # (blocco 4: «apri il PDF della lezione di ieri» con Spotlight, dopo i file della cartella di Aria)
     if fc:
         return fc
     if _MEMORY.search(t):
@@ -990,7 +1016,7 @@ def _detect(raw: str, files: list[str] | None = None, orig: str = "") -> ToolCal
             return ToolCall("SISTEMA", kind)
     for pat, kind in _NO_SO:
         if pat.match(t):
-            return ToolCall("NON_SO", kind)
+            return intent_plus.from_no_so(kind, t, raw) or ToolCall("NON_SO", kind)
     m = _WHO.match(raw)
     if m and not re.search(r"\b(?:tuo|tua|tuoi|tue|preferit\w+ tu)\b", normalize(m.group(1))) and not re.match(r"(?:questo|questa|quest|questi|queste|quel|quella|quello|quei|quelle|cio)\b", normalize(m.group(1))):   # «cosa significa questa frase?» non e' una voce di enciclopedia
         return ToolCall("WIKI", m.group(1).strip())
@@ -1096,9 +1122,13 @@ def not_understood(domain: tuple[str, str, bool]) -> str:
     if name == "schermo":
         return "Non ho capito bene cosa vuoi che indichi o cerchi sullo schermo. Dimmi, ad esempio: non trovo il pulsante Esporta, oppure dov'è la scritta Salva."
     if edit and name in ("promemoria", "calendario"):
+        if sys.platform == "darwin":                                                      # 0.5 (GIORNO-06): togliere un promemoria e spostare un impegno, con conferma
+            return ("Così non so farlo. Posso togliere un promemoria, per esempio «togli il promemoria del dentista», o spostare un impegno, per esempio «sposta la palestra alle 9». "
+                    "Per cambiare il testo di un promemoria, toglilo e dimmi quello nuovo.")
         return "Cancellare o cambiare promemoria ed eventi non so ancora farlo: posso solo crearne di nuovi. Per toglierli apri l'app Promemoria o Calendario."
     if edit and name in ("liste", "note"):
-        return "Posso solo aggiungere righe alle liste e alle note: per toglierle o cambiarle apri il file nella tua cartella."
+        return ("Dalle liste che ho fatto io posso togliere o spuntare le voci: dimmi per esempio «togli il latte dalla lista della spesa». "
+                "Le note invece le scrivo soltanto: per cambiarle apri il file nella tua cartella.")
     return f"Non sono sicura di aver capito cosa vuoi che faccia. Per {name} puoi dirmi, ad esempio: {example}."
 
 
@@ -1171,3 +1201,27 @@ def _dispatch(name: str):
 for _n in ("detect", "spoken_math", "parse_math", "screen_attempt", "screen_request", "file_request", "slot_cancelled", "merge_slot", "list_followup", "action_like", "file_attempt",
            "request_like", "not_understood", "unmatched_action", "is_save_last", "is_save_reply", "convert_target", "replace_words"):
     globals()[_n] = _dispatch(_n)
+
+detect_base = detect                                        # tutti i comandi, tranne mouse e tastiera (nella lingua scelta)
+
+
+def sure(text: str) -> ToolCall | None:
+    """Come detect(), ma senza le frasi per le mani che potevano anche non essere un comando («indietro», «scrivi ciao»)."""
+    from . import intent_mani
+    c = detect(text)
+    if c is None or c.name != "MANI" or not intent_mani.debole(c.arg):
+        return c
+    se = intent_mani.mosse_di(c.arg)[0].get("se")                               # «torna indietro»: senza una pagina davanti e' la musica
+    return ToolCall(*se) if se else None
+
+
+def detect(text: str, files: list[str] | None = None, screen_on: bool = False) -> ToolCall | None:      # noqa: F811
+    """Lo strumento da lanciare per questa frase, oppure None (decide il modello): i comandi di sempre e, dalla correzione 4, mouse e tastiera («clicca su
+    Salva», «apri Note, scrivi ciao e premi invio»). Il testo da scrivere si prende com'e' stato detto, prima di trasformare «3+5» in parole."""
+    from . import intent_mani
+
+    def mani() -> ToolCall | None:
+        return intent_mani.detect(text, lambda s: detect_base(s, files, screen_on))
+    if intent_mani.dettato(text) and (c := mani()) is not None:                 # «scrivi sullo schermo ciao»: non e' una domanda su quello che si vede
+        return c
+    return screen_request(spoken_math(text), screen_on) or mani() or detect_base(text, files, screen_on) or intent_mani.quasi(text)

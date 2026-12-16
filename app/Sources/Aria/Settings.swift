@@ -159,6 +159,8 @@ struct SettingsStatus: Codable {
     let powers: [PowerInfo]?
     let wakePhrase: String?
     let language: LanguageInfo?
+    let speaks: Bool?                   // «Aria può parlare?»: false = risponde solo per iscritto
+    let voiceGb: Double?                // quanta memoria occupa la voce scelta (misurata); nil = non misurata
 }
 
 /// Il separatore dei decimali della lingua in uso: la virgola in italiano, il punto in inglese.
@@ -207,6 +209,7 @@ final class SettingsModel: ObservableObject {
     @Published var wakeText = ""                       // la frase per chiamarla («Hey Aria»), come la scrive l'utente
     @Published var lang = L10n.code                    // la lingua in uso: cambia e la finestra si ridisegna
     private var changingLanguage = false               // un cambio di lingua alla volta (un doppio clic riavvierebbe il cervello due volte)
+    private var changingSpeaks = false
     var voiceGroups: [(title: String, names: [String])] = []
     var onVoice: ((String) -> Void)?                   // manda il cambio al backend: che dice subito una frase di prova
     @Published var loading = true
@@ -236,6 +239,11 @@ final class SettingsModel: ObservableObject {
     func preset(_ id: String) -> ProfileInfo? { status?.profiles.first { $0.id == id } }
     func sttInfo(_ repo: String) -> STTModel? { status?.sttModels.first { $0.repo == repo } }
     var isCustom: Bool { selected == Self.customID }
+    var speaks: Bool { status?.speaks ?? true }
+    /// I poteri che cambiano la voce: con «solo testo» non c'e' niente da cambiare.
+    static let voicePowers: Set<String> = ["voice_natural", "voice_natural_large", "voice_zonos"]
+    /// Questo invece vale solo con «solo testo»: sta sotto a quella scelta, non nell'elenco dei poteri.
+    static let writeSound = "write_sound"
 
     var sttInstalled: Bool {
         let r = effectiveSTT
@@ -264,11 +272,16 @@ final class SettingsModel: ObservableObject {
     }
     var canApply: Bool { !busy && namesOK && nothingMissing && isChanged }          // un chatbot di Ollama risulta "installato" solo se Ollama e' acceso
 
-    /// Memoria in uso, stimata: la Media e' misurata; le altre combinazioni usano la stessa formula di Python (profiles.estimate_ram_gb).
+    private static let standardVoiceGb = 0.5                                  // come profiles.VOICE_GB: la voce di serie, gia' contata nelle stime
+    /// Quanto aggiunge la voce scelta a quella di serie: la naturale sta in un processo suo.
+    private var extraVoiceGb: Double { speaks ? max(0, (status?.voiceGb ?? Self.standardVoiceGb) - Self.standardVoiceGb) : 0 }
+
+    /// Memoria in uso, stimata: la Media e' misurata (con la voce di serie); le altre combinazioni usano la stessa formula di Python (profiles.estimate_ram_gb).
     var ramEstimate: (gb: Double, measured: Bool)? {
-        if let p = preset(selected), p.measured, effectiveSTT == p.stt.name, effectiveLLM == p.llm.name { return (p.ramGb, true) }
+        if let p = preset(selected), p.measured, effectiveSTT == p.stt.name, effectiveLLM == p.llm.name { return (((p.ramGb + extraVoiceGb) * 10).rounded() / 10, extraVoiceGb == 0) }
         guard let l = llmMB else { return nil }
-        return (((1.65 + (sttMB ?? 500) / 1000 + l / 1000 + 0.3) * 10).rounded() / 10, false)
+        let voice = speaks ? extraVoiceGb : -Self.standardVoiceGb             // solo testo: nessuna voce
+        return (((1.65 + (sttMB ?? 500) / 1000 + l / 1000 + 0.3 + voice) * 10).rounded() / 10, false)
     }
 
     var cards: [CardData] {
@@ -397,6 +410,25 @@ final class SettingsModel: ObservableObject {
         await refresh(keepSelection: true)
     }
 
+    // ---- puo' parlare, o solo testo
+    /// Python lo salva e il cervello si riavvia: con «solo testo» riparte senza nessun modello della voce, ed e' cosi' che la memoria si libera davvero.
+    func setSpeaks(_ on: Bool) async {
+        guard !busy, !changingSpeaks, status != nil, on != speaks else { return }
+        changingSpeaks = true
+        defer { changingSpeaks = false }
+        error = nil; notice = nil
+        let (code, data) = await ModelsCLI.run(["speaks", on ? "on" : "off"])
+        let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        guard code == 0, obj?["ok"] as? Bool == true else {
+            error = obj?["error"] as? String ?? tr("Non sono riuscito a cambiare questa impostazione.", "I couldn't change this setting.")
+            return
+        }
+        onApplied?()
+        await refresh(keepSelection: true)
+        notice = on ? tr("Fatto: Aria torna a parlare. Si riavvia, ci mette una decina di secondi.", "Done: Aria speaks again. She is restarting, it takes about ten seconds.")
+                    : tr("Fatto: da ora Aria risponde solo per iscritto. Si riavvia, ci mette una decina di secondi.", "Done: from now on Aria answers in writing only. She is restarting, it takes about ten seconds.")
+    }
+
     // ---- la frase per chiamarla
     func saveWake() async {
         error = nil; notice = nil
@@ -514,6 +546,11 @@ final class SettingsModel: ObservableObject {
             Paths.log("selftest[\(spec)]: errore=\(error ?? "-") avviso=\(notice ?? "-") cartella=\(status?.workspace?.path ?? "-") valida=\(status?.workspace?.valid ?? false)")
             return
         }
+        if parts[0] == "speaks" {                                    // "speaks|on" oppure "speaks|off"
+            await setSpeaks(parts[1] == "on")
+            Paths.log("selftest[\(spec)]: errore=\(error ?? "-") avviso=\(notice ?? "-") parla=\(speaks) memoria=\(ramEstimate.map { String($0.gb) } ?? "-")")
+            return
+        }
         selectCard(parts[1])
         if parts.count > 2, !parts[2].isEmpty { pickSTT(sttInfo(parts[2]) != nil ? parts[2] : Self.otherTag); if sttIsOther { otherSTT = parts[2] } }
         if parts.count > 3, !parts[3].isEmpty { pickLLM(status?.llmModels.contains(where: { $0.ref == parts[3] }) == true ? parts[3] : Self.otherTag); if llmIsOther { otherLLM = parts[3] } }
@@ -556,7 +593,7 @@ private struct ProfileCard: View {
                 Spacer()
                 if active {
                     Text(tr("In uso", "In use")).font(.caption2.weight(.semibold)).padding(.horizontal, 7).padding(.vertical, 2)
-                        .background(Color.accentColor.opacity(0.2), in: Capsule())
+                        .ariaBadge()
                 }
             }
             Text(c.summary).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -573,9 +610,37 @@ private struct ProfileCard: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, minHeight: 215, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 14).fill(selected ? Color.accentColor.opacity(0.10) : Color.primary.opacity(0.04)))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(selected ? Color.accentColor : Color.primary.opacity(0.12), lineWidth: selected ? 2 : 1))
+        .ariaCard(cornerRadius: 14, selected: selected)                     // BASE-10: vetro vero da macOS 26 (Glass.swift)
         .contentShape(RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+/// Una delle due risposte a «Aria può parlare?»: una scheda grande da premere.
+private struct SpeakChoice: View {
+    let icon: String
+    let title: String
+    let text: String
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: icon).font(.title2).foregroundStyle(selected ? Color.accentColor : Color.secondary).frame(width: 30)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.headline)
+                    Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor).opacity(selected ? 1 : 0)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .ariaCard(cornerRadius: 14, selected: selected)
+            .contentShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -590,6 +655,7 @@ struct PendingRemoval: Identifiable {
 struct SettingsView: View {
     @ObservedObject var m: SettingsModel
     @State private var pending: PendingRemoval?
+    @AppStorage(OverlayController.showsMeKey) private var showsMyWords = false             // lo legge la schermatina: vale subito, senza riavviare niente
 
     var body: some View {
         VStack(spacing: 0) {
@@ -600,6 +666,8 @@ struct SettingsView: View {
                         Text(tr("Tutto resta sul tuo Mac: niente abbonamenti, niente cloud.", "Everything stays on your Mac: no subscriptions, no cloud.")).font(.callout).foregroundStyle(.secondary)
                     }
                     if let st = m.status {
+                        if st.speaks != nil { speakSection(st) }
+                        overlaySection()
                         languageSection(st)
                         versions(st)
                         recognition(st)
@@ -608,6 +676,7 @@ struct SettingsView: View {
                         wakeSection(st)
                         workspaceSection(st)
                         powersSection(st)
+                        PersonalSections(m: m)
                         summary(st)
                         installedModels(st)
                     } else if m.loading {
@@ -635,6 +704,54 @@ struct SettingsView: View {
         } message: { p in
             Text(tr("Libera" + (p.mb.map { " circa \(sizeText($0))" } ?? " spazio") + " sul Mac. Potrai riscaricarlo quando vuoi.",
                     "Frees" + (p.mb.map { " about \(sizeText($0))" } ?? " space") + " on your Mac. You can download it again whenever you like."))
+        }
+    }
+
+    /// «Aria può parlare?»: la prima cosa della finestra. Con «No» risponde solo per iscritto e il Mac non carica nessun modello della voce.
+    private func speakSection(_ st: SettingsStatus) -> some View {
+        let gb = st.voiceGb.map { gbText($0) }
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(tr("Aria può parlare?", "Can Aria speak?")).font(.title3.weight(.semibold))
+            HStack(spacing: 12) {
+                SpeakChoice(icon: "speaker.wave.2.fill", title: tr("Sì, parla a voce", "Yes, out loud"),
+                            text: tr("Dice le risposte e intanto le mostra in alto sullo schermo.", "She says her answers and shows them at the top of the screen."),
+                            selected: m.speaks) { Task { await m.setSpeaks(true) } }
+                SpeakChoice(icon: "text.bubble.fill", title: tr("No, solo testo", "No, text only"),
+                            text: gb.map { tr("Risponde solo per iscritto. La voce non si carica: circa \($0) GB di memoria in meno.", "She answers in writing only. The voice isn't loaded: about \($0) GB less memory.") }
+                                ?? tr("Risponde solo per iscritto. La voce non si carica e usa meno memoria.", "She answers in writing only. The voice isn't loaded, so she uses less memory."),
+                            selected: !m.speaks) { Task { await m.setSpeaks(false) } }
+            }
+            .fixedSize(horizontal: false, vertical: true)                  // (alte uguali)
+            .disabled(m.busy)
+            if !m.speaks, let p = st.powers?.first(where: { $0.id == SettingsModel.writeSound }) {
+                Toggle(isOn: Binding(get: { p.enabled }, set: { v in Task { await m.setPower(p.id, v) } })) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(p.label).font(.callout)
+                        Text(tr("Una bollicina leggera ogni volta che compare una frase, così ti accorgi che ha risposto anche se guardi altrove.",
+                                "A soft bubble sound each time a sentence appears, so you notice she has answered even if you are looking elsewhere."))
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .disabled(m.busy)
+            }
+            Text(tr("Tu continui a parlarle a voce. Quando cambi, Aria si riavvia (una decina di secondi). Timer e sveglie suonano in tutti e due i casi.",
+                    "You keep talking to her out loud. When you change this, Aria restarts (about ten seconds). Timers and alarms ring either way."))
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// La schermatina: di serie fa vedere solo quello che dice Aria.
+    private func overlaySection() -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(tr("Scritte sullo schermo", "Text on screen")).font(.headline)
+            Toggle(isOn: $showsMyWords) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(tr("Mostra anche quello che dico io", "Show what I say too")).font(.callout)
+                    Text(tr("Compare un secondo rettangolino, azzurro, con la trascrizione delle tue parole. Spento, si vede solo quello che dice Aria.",
+                            "A second, light blue box appears with the transcript of your words. When off, you only see what Aria says."))
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
     }
 
@@ -730,8 +847,11 @@ struct SettingsView: View {
                 Button { m.replayVoice() } label: { Label(tr("Riascolta", "Play again"), systemImage: "speaker.wave.2.fill") }
                     .disabled(m.voice.isEmpty)
             }
-            Text(tr("Appena scegli una voce Aria dice una frase di prova, così senti subito se ti piace. La prova non parte se stai parlando con lei o se sta ancora caricando i modelli.",
-                    "As soon as you pick a voice Aria says a test sentence, so you can hear at once whether you like it. The test doesn't play if you are talking to her or she is still loading the models."))
+            .disabled(!m.speaks)
+            Text(m.speaks ? tr("Appena scegli una voce Aria dice una frase di prova, così senti subito se ti piace. La prova non parte se stai parlando con lei o se sta ancora caricando i modelli.",
+                               "As soon as you pick a voice Aria says a test sentence, so you can hear at once whether you like it. The test doesn't play if you are talking to her or she is still loading the models.")
+                          : tr("Adesso Aria risponde solo per iscritto. Per farla parlare scegli «Sì, parla a voce» in cima a questa finestra.",
+                               "Right now Aria answers in writing only. To let her speak, pick “Yes, out loud” at the top of this window."))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -785,17 +905,28 @@ struct SettingsView: View {
         }
     }
 
+    /// «Cliccare e scrivere nelle app» sta accanto a «App e siti», non in fondo all'elenco.
+    private func handsNextToApps(_ l: [PowerInfo]) -> [PowerInfo] {
+        guard let i = l.firstIndex(where: { $0.id == "press_type" }) else { return l }
+        var r = l
+        let p = r.remove(at: i)
+        r.insert(p, at: (r.firstIndex { $0.id == "apps" } ?? r.count - 1) + 1)
+        return r
+    }
+
     private func powersSection(_ st: SettingsStatus) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(tr("Cosa può fare Aria sul tuo Mac", "What Aria can do on your Mac")).font(.headline)
-            ForEach(st.powers ?? []) { p in
+            ForEach(handsNextToApps((st.powers ?? []).filter { $0.id != SettingsModel.writeSound })) { p in
+                let silent = !m.speaks && SettingsModel.voicePowers.contains(p.id)
                 Toggle(isOn: Binding(get: { p.enabled }, set: { v in Task { await m.setPower(p.id, v) } })) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(p.label).font(.callout)
-                        Text(p.hint).font(.caption).foregroundStyle(.secondary)
+                        Text(silent ? tr("Non serve adesso: Aria risponde solo per iscritto.", "Not needed right now: Aria answers in writing only.") : p.hint).font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                .disabled(m.busy)
+                .disabled(m.busy || silent)
+                if p.id == "press_type" && p.enabled { HandsPermission().padding(.leading, 20) }
             }
             Text(tr("Aria li usa solo quando glielo chiedi a voce, mai da sola e mai su ordine di un testo trovato sul web. Le Scorciatoie chiedono sempre «sì» prima di partire. La prima volta macOS chiede il permesso di far controllare ad Aria Calendario, Promemoria, Musica…: consentilo (puoi toglierlo in Impostazioni di Sistema → Privacy e sicurezza → Automazione).",
                     "Aria uses them only when you ask out loud, never on her own and never on the orders of a text found on the web. Shortcuts always ask for a “yes” before running. The first time, macOS asks for permission to let Aria control Calendar, Reminders, Music…: allow it (you can take it away in System Settings → Privacy & Security → Automation)."))
@@ -856,7 +987,7 @@ struct SettingsView: View {
             Spacer()
             if block == "in uso" {
                 Text(tr("In uso", "In use")).font(.caption2.weight(.semibold)).padding(.horizontal, 7).padding(.vertical, 2)
-                    .background(Color.accentColor.opacity(0.2), in: Capsule())
+                    .ariaBadge()
             }
             Button {
                 pending = PendingRemoval(kind: kind, id: id, label: label, mb: mb)
@@ -869,7 +1000,7 @@ struct SettingsView: View {
                   : block != nil ? tr("È l'unico installato: Aria ha bisogno di almeno uno.", "It is the only one installed: Aria needs at least one.") : tr("Rimuovi dal Mac", "Remove from this Mac"))
         }
         .padding(.vertical, 6).padding(.horizontal, 10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+        .ariaCard(cornerRadius: 8, stroke: .clear, lineWidth: 0)
     }
 
     private func installedModels(_ st: SettingsStatus) -> some View {
@@ -918,11 +1049,13 @@ struct SettingsView: View {
                             Label(tr("Scarica ciò che manca", "Download what's missing") + (known.map { " (\(sizeText($0)))" } ?? tr(" (peso da verificare)", " (size to be checked)")), systemImage: "arrow.down.circle.fill")
                         }
                         .controlSize(.large)
+                        .ariaButton()
                     }
                     Button { Task { await m.apply() } } label: {
                         Label(tr("Applica e riavvia Aria", "Apply and restart Aria"), systemImage: "arrow.triangle.2.circlepath")
                     }
                     .controlSize(.large)
+                    .ariaButton(prominent: true)
                     .keyboardShortcut(.defaultAction)
                     .disabled(!m.canApply)
                 }

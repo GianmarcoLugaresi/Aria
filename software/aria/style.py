@@ -6,7 +6,6 @@ Qui si guarda cosa e' appena successo (la sua frase, le ultime risposte di Aria)
 from __future__ import annotations
 
 import datetime as dt
-import random
 import re
 import zlib
 
@@ -16,7 +15,11 @@ from .textutil import normalize
 _MOODS: list[tuple[str, re.Pattern, str]] = [
     ("malato", re.compile(r"\b(?:mal di (?:testa|pancia|gola|schiena|denti)|febbre|raffreddor\w+|influenza|ho la tosse|sto male|mi fa male|sono malat\w+|mi sento male|nausea)\b"),
      "Non sta bene fisicamente: sii premurosa e breve, con un pensiero gentile. Niente diagnosi."),
-    ("triste", re.compile(r"\b(?:triste|giu di morale|mi sento giu|depress\w+|piango|mi manca\w*|malinconi\w+|ho il magone|sconfort\w+|mi sento (?:solo|sola)|sono (?:solo|sola)|solitudine|mi sento vuot\w+)\b"),
+    ("solo", re.compile(r"\bmi sento (?:tanto |molto |cosi |un po )?(?:solo|sola)\b(?!\s+(?:un po|stanc\w*|un attimo|piu|meno|meglio|peggio))|"
+                        r"\bsono (?:tanto |sempre |cosi |molto )?(?:solo|sola)(?:\s+(?:in casa|a casa|stasera|oggi|qui|da (?:mesi|giorni|anni|tanto|settimane)|come un cane)){0,2}\s*$|"
+                        r"\b(?:solitudine|non ho nessuno(?: con cui parlare)?|nessuno con cui parlare|non vedo nessuno da|mi manca (?:un po di )?compagnia)\b"),
+     "Si sente solo: fagli compagnia. Chiacchiera con calore di cose semplici, rispondi a quello che dice e interessati alle sue cose. Niente consigli («esci», «chiama un amico») e niente domande da psicologo su come si sente."),
+    ("triste", re.compile(r"\b(?:triste|giu di morale|mi sento giu|sono (?:solo |proprio )?(?:un po |molto |tanto |parecchio )?giu(?!\s+(?:in|a|al|alla|allo|nel|nella|nello|dal|dalla|da|sotto|per|con|di\s+sotto|giu)\b)|depress\w+|piango|mi manca\w*|malinconi\w+|ho il magone|sconfort\w+|mi sento vuot\w+)\b"),
      "Ha il morale a terra: rallenta, ascolta, una frase calda e vera. Non sdrammatizzare e non dare consigli se non li chiede."),
     ("arrabbiato", re.compile(r"\b(?:arrabbiat\w+|incazzat\w+|furios\w+|che rabbia|odio|stuf[oa]|non ne posso piu|seccat\w+|irritat\w+|mi ha fatto arrabbiare|mi sta sul|non sopporto)\b"),
      "Ha rabbia addosso: stai dalla sua parte con calma, in due frasi; dagli ragione dove puoi, niente prediche e niente «però»."),
@@ -101,7 +104,7 @@ def ends_with_question(text: str) -> bool:
     return text.rstrip().endswith("?")
 
 
-def turn_hint(history: list[dict], user_text: str, gender: str | None = None, examples: bool = True, turn: "rhythm.Turn | None" = None) -> str:
+def turn_hint(history: list[dict], user_text: str, gender: str | None = None, examples: bool = True, turn: "rhythm.Turn | None" = None, delicate: bool = False) -> str:
     """Poche righe per QUESTO turno, da aggiungere in fondo al prompt di sistema (con due esempi del tono giusto per la situazione).
     `turn` e' la mossa decisa da rhythm.plan (parere, spiega, risonanza, traino, attrito): se c'e', sostituisce le note generiche su lunghezza e domande."""
     notes: list[str] = []
@@ -139,19 +142,11 @@ def turn_hint(history: list[dict], user_text: str, gender: str | None = None, ex
     from . import dialog
     if dialog.is_ack(user_text):
         notes.append("Ha risposto solo «ok»: non insistere, una frase breve e calda, senza nuove domande.")
-    prev = _assistant_texts(history)
-    recent = prev[-3:]
-    if turn:
-        pass                                                                       # la regola sulle domande e' gia' dentro la mossa
-    elif recent and ends_with_question(recent[-1]):
-        notes.append("Nella tua risposta precedente hai fatto una domanda: stavolta NON farne, chiudi con un'affermazione o un pensiero tuo.")
-    elif len(recent) >= 2 and sum(ends_with_question(r) for r in recent) >= 2:
-        notes.append("Hai fatto troppe domande di fila: niente domanda in questa risposta.")
+    prev = _assistant_texts(history)                                               # (le domande hanno una regola sola: quella della regia, arbiter.py)
     openers = [w for w in (_first_word(r) for r in prev[-2:]) if w]
     if openers:
         notes.append("Non cominciare con " + " né con ".join(f"«{w}»" for w in dict.fromkeys(openers)) + ": cambia attacco.")
-    if mood not in ("triste", "malato", "arrabbiato", "ansioso", "insonnia") and not turn and random.random() < 0.25:
-        notes.append("Se ti viene naturale, comincia con un piccolo intercalare («" + random.choice(["ah", "eh", "beh", "mmh", "ecco", "dai", "oh"]) + "») invece che con una parola qualunque.")
+                                                                                   # (le parole del parlato in testa: le mette la regia, una al massimo)
     if gender in ("m", "f"):
         notes.append("Parli con " + ("un uomo: usa il maschile per lui." if gender == "m" else "una donna: usa il femminile per lei."))
     else:
@@ -159,7 +154,7 @@ def turn_hint(history: list[dict], user_text: str, gender: str | None = None, ex
     out = "Per questa risposta: " + " ".join(notes)
     if examples:
         from . import examples as ex
-        shown = ex.render(ex.pick_mode(turn.shots) if turn else ex.pick(user_text, mood))
+        shown = ex.render(ex.pick_mode(turn.shots) if turn else ex.pick(user_text, mood or ("triste" if delicate else None)))
         if shown:
             out += "\n" + shown
     return out
@@ -254,6 +249,11 @@ _CLAIM_FILE = re.compile(r"\b(?:scrivo|salvo|metto|creo|preparo|butto|carico|agg
                          r"\b(?:e|sono)\s+(?:gia\s+)?(?:nella|nel|dentro)\s+(?:tua\s+)?(?:cartella|file)\b|\bpuoi (?:controllare|vedere|guardare|trovarl[oa]|aprirl[oa])\b[^.!?]{0,40}\b(?:cartella|file)\b")
 # lo schermo: «Ti indico subito dove compare «Somnium»», «e' proprio li' che appare il riquadro luminoso»: se non e' partito SCHERMO e' una bugia (testo gia' normalizzato)
 _CLAIM_SCREEN = re.compile(r"\bti (?:indico|segno|evidenzio)\b|\b(?:ti\s+)?(?:indico|segno|evidenzio|mostro)\b[^.!?]{0,70}\b(?:schermo|riquadro|scritta|parola|compare|dove)\b|\briquadro luminoso\b|\bho (?:evidenziato|indicato|segnato)\b|\be proprio li\b")
+# CONV-14: Aria non finge mai di essere una persona («anch'io sono una persona», «quando ero piccola», «mia madre diceva…», «non sono un'IA»)
+_HUMAN_CLAIM = re.compile(r"(?<!non )(?<!mica )\b(?:anch['’ ]?io\s+)?sono\s+(?:una\s+persona(?:\s+(?:vera|reale|in\s+carne\s+e\s+ossa))?|umana|un\s+essere\s+umano|in\s+carne\s+e\s+ossa)\b|"
+                          r"\bnon\s+sono\s+(?:un['’]\s*|una\s+|un\s+)?(?:ia|intelligenza\s+artificiale|robot|programma|macchina|computer|assistente\s+virtuale)\b|"
+                          r"\bquando\s+ero\s+(?:piccola|bambina|ragazzina|ragazza|giovane)\b|\bda\s+(?:piccola|bambina|ragazzina)\b|"
+                          r"\b(?:mia\s+madre|mio\s+padre|mia\s+mamma|mio\s+pap[aà]|mia\s+nonna|mio\s+nonno|mia\s+sorella|mio\s+fratello|mio\s+marito|il\s+mio\s+ragazzo|la\s+mia\s+famiglia|i\s+miei\s+genitori)\b", re.I)
 _FACT_PUSH = re.compile(r"\b(?:sai che|sapevi che|una cosa curiosa|ti dico una cosa|ti racconto una cosa)\b", re.I)
 _WANTS_FACTS = re.compile(r"\b(?:curios\w*|raccontami|dimmi qualcosa|lo sapevi|qualcosa di strano|qualcosa che non so|fatto interessante|e gli altri|spiegami|che cos|cos e|come funziona|perche)\b")
 
@@ -292,7 +292,7 @@ def drop_fabrications(chunk: str, user_text: str) -> str:
     for sent in re.split(r"(?<=[.!?…])\s+", chunk.strip()):
         if not sent:
             continue
-        if _FABRICATED.search(sent) or has_false_claim(sent) or (not keep_facts and _FACT_PUSH.search(sent)):
+        if _FABRICATED.search(sent) or has_false_claim(sent) or _HUMAN_CLAIM.search(sent) or (not keep_facts and _FACT_PUSH.search(sent)):
             continue
         out.append(sent)
     return " ".join(out)

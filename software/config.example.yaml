@@ -47,5 +47,7 @@ brains:
 
 tools:
   web_search: {kind: ddgs, searxng_url: null, max_results: 4}   # o searxng_url: http://localhost:8888 se ne ospiti uno
+  # Luci, prese e scene con Home Assistant (togli il # qui sotto; fuori casa serve https). Il token va da solo in ~/.aria/homeassistant_token (chmod 600).
+  # homeassistant: {url: "http://homeassistant.local:8123"}
 display: {host: 127.0.0.1, port: 8765, fps: 30}
 leds: {kind: pi5neo, count: 38}                                 # "none" se non hai la strip LED

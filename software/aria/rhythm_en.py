@@ -32,6 +32,7 @@ MOVES = {
     "traino": "Don't ask them questions and don't give advice: you carry the conversation. Say a thought of your own about the situation, a curious observation or an everyday scene they will recognize. Speak in general terms, without telling things that happened to you.",
     "attrito": "Don't agree out of politeness and don't say \"I understand\". Take apart, with affectionate irony, the film they are making in their head, bringing them back down to earth with one concrete fact. No advice and no \"try to...\": rough but on their side.",
     "posizione": "They objected or asked more about your opinion: hold your position. If the objection is good, concede half a sentence, then say why your choice still stands for you. Don't change your mind at the first obstacle and don't say \"it depends\".",
+    "chiacchiera": "It's small talk: answer like a friend, about as long as they were, in your own words, with ONE concrete thing (an opinion, a detail, a light joke). No lectures, no lists.",
 }
 
 TEXT = {

@@ -19,11 +19,21 @@ Ci sono tre livelli, dal più «fisso» al più «vivo»:
 | `audio.save_utterances` | salva come file audio le ultime 40 frasi che dici (spento di fabbrica: serve solo per capire errori di riconoscimento) |
 | `audio.sleep_on_battery` | a batteria, con lo schermo spento da un minuto, smette di ascoltare e lascia dormire il Mac |
 | `turn.end_silence_ms`, `turn.follow_up_timeout_s` | quanto silenzio chiude la tua frase; quanto resta in ascolto dopo una risposta |
+| `turn.smart_pause_ms` (256) | 0.5, solo se accendi «Capisce quando hai finito di parlare» (Smart Turn): dopo quanta pausa Aria chiede al modello «ha finito?» |
+| `turn.smart_wait_ms` (2000, al massimo 4000) | se il modello dice «sta ancora pensando», il silenzio massimo prima di chiudere comunque |
+| `turn.smart_threshold` (0,5) | da quale probabilità in su vale «ha finito» |
+| `turn.filler_after_ms` (0) | se maggiore di 0, quando la risposta tarda Aria dice un breve riempitivo («Mh, vediamo.»). Spento di fabbrica (0) perché con la voce di serie le frasi cortissime cambiano timbro; da provare a orecchio, con circa 900 |
 | `brains` | chatbot, riconoscimento vocale e voce (vedi sotto) |
 | `tools.web_search` | motore di ricerca (`ddgs`, oppure un tuo SearXNG) |
 | `tools.news_feed` | feed delle notizie per il briefing (ANSA; `""` lo spegne) |
 | `memory` | `enabled`, quanti fatti mettere nel prompt, quanti turni ricordare |
-| `human.*` | le «finezze» da conversazione: ognuna si spegne (`greet`, `dialog_acts`, `hints`, `rhythm`, `clean_replies`, `pauses`, `ask_again`) e i tetti di lunghezza (`max_sentences`, `max_sentences_long`) |
+| `human.*` | le «finezze» da conversazione: ognuna si spegne (`greet`, `dialog_acts`, `hints`, `rhythm`, `clean_replies`, `pauses`, `ask_again`, e nella 0.5 `voice_mood`: con `false` la voce non segue più l'umore, cioè non rallenta se sei giù né si ravviva se sei contento) e i tetti di lunghezza (`max_sentences`, `max_sentences_long`) |
+| `human.read_chars_per_s` (18) | solo con «No, solo testo»: quanti caratteri al secondo si legge una frase; decide quanto resta sullo schermo e quanto si allunga l'ascolto |
+| `routines` | 0.5: `routines: {attive: false}` spegne «buonanotte» e «buongiorno» come routine (di fabbrica sono accese). I passi si cambiano dalle Impostazioni |
+| `frasi` | 0.5: i tuoi comandi, una frase che esegue più passi: `frasi: {"serata film": ["abbassa il volume al 30", "apri Netflix"]}`. La frase deve avere almeno due parole e non può essere «sì», «no» o «stop»; telefonate e messaggi non partono mai da soli. Dalle Impostazioni (pagina «Comandi tuoi») si aggiungono altre frasi: se la stessa frase è in tutti e due i posti vale quella delle Impostazioni |
+| `estensioni` | 0.5: le estensioni MCP collegate (solo programmi sul computer, trasporto stdio). Di norma si collegano dalle Impostazioni, che scrivono qui; se ne hai collegate dalle Impostazioni, valgono quelle. Servono anche il potere «Estensioni (MCP)» acceso (spento di fabbrica) e un «sì» a voce prima di ogni uso |
+| `tools.homeassistant.url` | 0.5: l'indirizzo del tuo Home Assistant (per esempio `http://homeassistant.local:8123`; fuori casa serve `https`). Sul Mac lo scrivi dalle Impostazioni, che lo mettono qui; su Windows si toglie il `#` alla riga già presente in `config.yaml`. Il token **non** sta qui: è nel Portachiavi (servizio «Aria Home Assistant») o nel file `~/.aria/homeassistant_token` (Windows: `%USERPROFILE%\.aria\homeassistant_token`), leggibile solo da te |
+| `powers` | 0.5: accende o spegne un potere da `config.yaml`, senza le Impostazioni: `powers: {extensions: true}`. Vale più di quanto scelto nelle Impostazioni, per i poteri che usano gli strumenti (per esempio `extensions`, `calls`, `mail`, `home`, `reading`, `print`, `night_voice`) e per `smart_turn`. Quelli che riguardano solo l'app del Mac (`live_listen`, `voice_natural`, `voice_natural_large`, `voice_zonos`, `battery_rest`) si leggono dalle Impostazioni o da `python -m aria.models power NOME on --config …` (vedi «Da terminale»). Su Windows, che non ha la finestra Impostazioni, si usa questo. Gli ID sono quelli dei poteri (vedi sotto) |
 | `location` | città, latitudine e longitudine per meteo e ora (di fabbrica vuoto: Aria te lo chiede) |
 
 ## Chatbot, riconoscimento, voce
@@ -48,7 +58,11 @@ Queste sono le voci per l'italiano: quando la lingua è l'inglese Aria le adatta
 
 ## I poteri (Impostazioni ▸ «Cosa può fare Aria sul tuo Mac»)
 
-Ognuno ha un interruttore. Accesi di fabbrica: Scorciatoie, Promemoria, Calendario, Musica e volume, App e siti, Documenti, Briefing, indicare le cose sullo schermo, Accessibilità, riposo a batteria. **Spenti** di fabbrica: leggere lo schermo (con l'OCR o con un modello che vede; uno solo alla volta) e la voce naturale.
+Ognuno ha un interruttore. Accesi di fabbrica: Scorciatoie, Promemoria, Calendario, Musica e volume, App e siti, Documenti, Briefing, indicare le cose sullo schermo, Accessibilità, riposo a batteria e, nella 0.5, avvisi prima degli impegni, voce bassa di notte, suono quando scrive (conta solo con «No, solo testo»), leggere articoli e libri, e quelli del Mac che chiedono sempre un «sì» prima di agire: telefonate e messaggi, posta, casa, chiudere le app, appunti, trovare file, stampare. Cliccare e scrivere nelle app (`press_type`) è acceso di fabbrica, non usa nessun modello AI né memoria in più, e chiede il «sì» solo prima di ciò che non si può annullare.
+
+**Spenti** di fabbrica: leggere lo schermo (con l'OCR o con un modello che vede; uno solo alla volta), la voce naturale, e i poteri nuovi della 0.5 `voice_natural_large` (voce naturale grande, solo con almeno 24 GB di memoria), `voice_zonos` (voce di serie nuova: serve un mlx-audio più recente), `smart_turn` (capisce quando hai finito di parlare), `live_listen` (ascolto in diretta), `camera` (leggere con la fotocamera) ed `extensions` (estensioni MCP).
+
+Gli ID per `powers:` sono questi: `shortcuts`, `reminders`, `calendar`, `music`, `apps`, `documents`, `briefing`, `screen_mac`, `screen_model`, `screen_point`, `screen_ax`, `voice_natural`, `voice_natural_large`, `voice_zonos`, `battery_rest`, `event_alerts`, `night_voice`, `write_sound`, `smart_turn`, `live_listen`, `calls`, `mail`, `home`, `apps_quit`, `clipboard`, `spotlight`, `print`, `press_type`, `camera`, `reading`, `extensions`.
 
 Regole che valgono sempre, scritte nel programma e non affidate al chatbot:
 
@@ -56,7 +70,7 @@ Regole che valgono sempre, scritte nel programma e non affidate al chatbot:
 - i tuoi testi arrivano agli script come argomenti separati, mai dentro il testo dello script;
 - si aprono solo app installate e solo indirizzi `https` di siti pubblici (mai `file://`, indirizzi IP o `localhost`);
 - le Scorciatoie chiedono prima «Vuoi che esegua…?»; si possono limitare a un elenco (`tools: {shortcuts: {allow: ["Buonanotte"]}}`);
-- nessun potere cancella file, esegue comandi di terminale o manda messaggi a tuo nome.
+- nessun potere cancella file o esegue comandi di terminale; telefonate, messaggi, stampa, chiusura di app con documenti non salvati ed estensioni partono solo dopo un tuo «sì» a voce, subito dopo la domanda; cliccare e scrivere nelle app partono subito per i comandi semplici e chiedono il «sì» solo prima di pulsanti come Invia o Elimina; la posta resta in bozze, Aria non spedisce mai una mail.
 
 ## La cartella di Aria
 
@@ -68,6 +82,7 @@ Impostazioni ▸ «Cartella di Aria». Aria legge e scrive solo lì dentro: solo
 cd ~/Library/Application\ Support/Aria/software
 PYTHONPATH=. ../venv/bin/python -m aria.models status --config ../config.yaml
 PYTHONPATH=. ../venv/bin/python -m aria.models power screen_mac on --config ../config.yaml
+PYTHONPATH=. ../venv/bin/python -m aria.models speaks off --config ../config.yaml      # solo testo (on = torna a parlare; senza argomento mostra lo stato)
 PYTHONPATH=. ../venv/bin/python -m aria.models workspace set ~/Documents/Aria --config ../config.yaml
 PYTHONPATH=. ../venv/bin/python -m aria.main --config ../config.yaml --text      # chat testuale, senza audio
 ```

@@ -29,7 +29,7 @@ uv pip install --python "$SUPPORT/venv/bin/python" -q \
   numpy httpx pyyaml websockets sounddevice faster-whisper mlx-whisper mlx-lm pysilero-vad pocket-tts ddgs pypdf
 # il modello che «vede» (guardare lo schermo): senza dipendenze, per non toccare le versioni di mlx e transformers che gia' funzionano
 uv pip install --python "$SUPPORT/venv/bin/python" -q --no-deps mlx-vlm pillow
-# la «voce naturale» (Qwen3-TTS, si accende dalle Impostazioni): stessa cosa, il modello (~0,9 GB) si scarica da solo al primo uso
+# la «voce naturale» (Qwen3-TTS, si accende dalle Impostazioni): stessa cosa, il modello (~1,7 GB) si scarica da solo al primo uso
 uv pip install --python "$SUPPORT/venv/bin/python" -q --no-deps "mlx-audio==0.5.8" miniaudio
 
 say "3/6 Il programma di Aria"
@@ -60,6 +60,11 @@ fi
 if [ -f "$ROOT/software/helpers/aria_pointer.swift" ]; then
   swiftc -O "$ROOT/software/helpers/aria_pointer.swift" -o "$SUPPORT/bin/aria-pointer" 2>/dev/null \
     || echo "(il riquadro che indica sullo schermo non e' disponibile: Aria dice la posizione a parole)"
+fi
+# una foto dalla fotocamera (di preferenza quella dell'iPhone vicino al Mac) per leggere un'etichetta: parte solo quando glielo chiedi, la foto si cancella subito
+if [ -f "$ROOT/software/helpers/aria_camera.swift" ]; then
+  swiftc -O "$ROOT/software/helpers/aria_camera.swift" -o "$SUPPORT/bin/aria-camera" 2>/dev/null \
+    || echo "(leggere con la fotocamera non e' disponibile con questa versione di macOS)"
 fi
 [ -f "$SUPPORT/config.yaml" ] || cp "$ROOT/app/config.app.yaml" "$SUPPORT/config.yaml"
 [ -f "$SUPPORT/persona.md" ] || cp "$ROOT/anima/persona_compatta.md" "$SUPPORT/persona.md"

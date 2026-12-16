@@ -602,7 +602,8 @@ async def test_on_windows_the_morning_briefing_includes_the_reminders(tmp_path, 
 def test_what_aria_says_she_can_do_on_windows_does_not_promise_the_mac_things(monkeypatch):
     from aria import everyday, everyday_en
     mac_it, mac_en = everyday.help_text({}), everyday_en.help_text({})
-    assert "Sul Mac so" in mac_it and "calendario" in mac_it and "On the Mac I can" in mac_en and "calendar events" in mac_en and "look at the screen" in mac_en
+    assert "Sul Mac so" in mac_it and "calendario" in mac_it and "On the Mac I can" in mac_en and "calendar" in mac_en
+    assert "look at the screen" in everyday_en.help_text({"screen_mac": True}) and "look at the screen" not in mac_en      # (spento di fabbrica)
     monkeypatch.setattr(everyday.sys, "platform", "win32")
     monkeypatch.setattr(everyday_en.sys, "platform", "win32")
     win_it, win_en = everyday.help_text({}), everyday_en.help_text({})

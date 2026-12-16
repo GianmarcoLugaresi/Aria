@@ -7,7 +7,7 @@ POS5 = [
     ("Mi ricordi di prendere la pasticca alle 14?", {"PROMEMORIA"}, ["pasticca"]),
     ("Appena finisci avvisami tra 25 minuti", {"TIMER", "PROMEMORIA"}, ["25"]),
     ("Metti un timer per la lavatrice di un'ora e venti", {"TIMER"}, ["lavatrice"]),
-    ("Fai partire il cronometro", {"NON_SO"}, []),
+    ("Fai partire il cronometro", {"CRONOMETRO"}, ["start"]),
     ("Domani sera ho la cena di classe, mettila in calendario", {"EVENTO"}, ["cena"]),
     ("Segna che sabato mattina vado dal barbiere", {"PROMEMORIA", "EVENTO"}, ["barbiere"]),
     ("Fissami un caffè con Chiara mercoledì alle 10", {"EVENTO"}, ["chiara"]),
@@ -56,7 +56,7 @@ POS5 = [
     ("Chi era Dante Alighieri?", {"WIKI"}, ["dante"]),
     ("Tieni a mente che Luca è vegetariano", {"RICORDA"}, ["luca"]),
     ("Dammi il riepilogo di oggi", {"BRIEFING"}, []),
-    ("Telefona a papà", {"NON_SO"}, []),
+    ("Telefona a papà", {"CHIAMA"}, ["papà"]),
     ("Accendi la tv", {"NON_SO"}, []),
     ("Chiudi la porta di casa", {"NON_SO"}, []),
     ("Salva questa pagina nei preferiti", {"NON_SO", "SCHERMO"}, []),
@@ -65,6 +65,7 @@ POS5 = [
     ("Fammi un riassunto di questo articolo", {"SCHERMO"}, []),
     ("Ferma tutti i timer", {"TIMER_ANNULLA"}, []),
     ("Quanti timer ho?", {"TIMER_STATO"}, []),
+    ("Il compleanno di mia madre è il 12 marzo", {"COMPLEANNO"}, []),     # 0.5 (MEMO-02): un compleanno detto ad Aria si segna (prima era chiacchiera)
 ]
 
 NEG5 = [
@@ -74,7 +75,6 @@ NEG5 = [
     "Quel libro l'ho tradotto io dall'inglese",
     "Pesavo tre chili in più l'anno scorso",
     "Ci sono quasi dieci gradi fuori, che freddo",
-    "Il compleanno di mia madre è il 12 marzo",
     "Ho messo un timer sul forno ma non suona",
     "Dopodomani parto per le vacanze",
     "Faccio sempre i conti a fine mese",

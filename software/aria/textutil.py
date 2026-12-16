@@ -212,9 +212,11 @@ STOP_WORDS = {"stop", "basta", "zitta", "silenzio", "fermati", "taci", "ok basta
 STOP_WORDS_EN = {"stop", "enough", "quiet", "silence", "be quiet", "shut up", "hush", "that s enough", "ok stop", "okay stop", "ok enough", "okay enough", "stop it", "stop talking", "that will do", "shush"}
 
 
-def is_stop_command(text: str) -> bool:
+def is_stop_command(text: str, lang: str | None = None, exact: bool = False) -> bool:
+    """«basta», «stop»: Aria si zittisce e la conversazione finisce. `exact`: solo le parole d'arresto da sole (in una modalita' dove si parla
+    davvero, come la pratica d'inglese, «Stop smoking.» e' una frase, non un ordine)."""
     from . import i18n
     t = normalize(text)
-    if i18n.is_en():
-        return t in STOP_WORDS_EN or any(t.startswith(w + " ") and len(t.split()) <= 3 for w in ("stop", "enough", "quiet", "hush"))
-    return t in STOP_WORDS or any(t.startswith(w + " ") and len(t.split()) <= 3 for w in ("stop", "basta", "zitta"))
+    if (lang or i18n.language()) == "en":
+        return t in STOP_WORDS_EN or (not exact and any(t.startswith(w + " ") and len(t.split()) <= 3 for w in ("stop", "enough", "quiet", "hush")))
+    return t in STOP_WORDS or (not exact and any(t.startswith(w + " ") and len(t.split()) <= 3 for w in ("stop", "basta", "zitta")))

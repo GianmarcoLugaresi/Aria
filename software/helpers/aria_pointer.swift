@@ -2,6 +2,9 @@
 // Uso:  aria-pointer [--seconds 6] [--snapshot out.png] x,y,w,h [x,y,w,h ...]
 //   x,y = centro, w,h = dimensioni, tutto da 0 a 1 con l'origine in alto a sinistra dello schermo PRINCIPALE (come li da aria-apple-ocr).
 //   Il primo riquadro e' quello principale (luminoso), gli altri piu' tenui. --snapshot disegna in un PNG invece che sullo schermo (per provare l'aspetto).
+//       aria-pointer --numeri [--seconds 60] x,y,w,h …
+//   Un numero (1, 2, 3…) accanto a ogni riquadro: «clicca il sette», «quale dei due?». Qui x,y = l'angolo in alto a sinistra e le misure sono in PUNTI dello
+//   schermo principale (come le da aria-ax). Si chiude da solo, o quando Aria lo chiude.
 // Compilazione: vedi app/install.sh
 import AppKit
 import QuartzCore
@@ -9,14 +12,17 @@ import QuartzCore
 var seconds = 6.0
 var snapshot: String?
 var boxes: [CGRect] = []
+var numeri = false
 var it = CommandLine.arguments.dropFirst().makeIterator()
 while let a = it.next() {
     switch a {
     case "--seconds": seconds = Double(it.next() ?? "") ?? 6.0
     case "--snapshot": snapshot = it.next()
+    case "--numeri": numeri = true
     default:
         let p = a.split(separator: ",").compactMap { Double($0) }
-        if p.count == 4 { boxes.append(CGRect(x: p[0] - p[2] / 2, y: p[1] - p[3] / 2, width: p[2], height: p[3])) }      // x,y sono il CENTRO: il rettangolo parte da meta' meno
+        if p.count == 4 && numeri { boxes.append(CGRect(x: p[0], y: p[1], width: p[2], height: p[3])) }
+        else if p.count == 4 { boxes.append(CGRect(x: p[0] - p[2] / 2, y: p[1] - p[3] / 2, width: p[2], height: p[3])) }      // x,y sono il CENTRO: il rettangolo parte da meta' meno
     }
 }
 guard !boxes.isEmpty, let screen = NSScreen.screens.first else { exit(1) }
@@ -58,7 +64,45 @@ func makeRoot(size: CGSize, boxes: [CGRect]) -> CALayer {
     return root
 }
 
-let root = makeRoot(size: size, boxes: boxes)
+/// I numeri: un'etichetta piccola sull'angolo di ogni cosa che si puo' cliccare. Con pochi (la domanda «quale?») c'e' anche il contorno.
+func makeNumeri(size: CGSize, boxes: [CGRect]) -> CALayer {
+    let root = CALayer()
+    root.frame = CGRect(origin: .zero, size: size)
+    let pochi = boxes.count <= 9
+    let font = NSFont.monospacedDigitSystemFont(ofSize: pochi ? 15 : 11, weight: .bold)
+    let alto: CGFloat = pochi ? 22 : 16
+    var messi: [CGRect] = []
+    for (i, b) in boxes.enumerated() {
+        if pochi {
+            let c = CAShapeLayer()
+            let r = CGRect(x: b.minX - 3, y: size.height - b.maxY - 3, width: b.width + 6, height: b.height + 6)
+            c.path = CGPath(roundedRect: r, cornerWidth: min(8, r.height / 2), cornerHeight: min(8, r.height / 2), transform: nil)
+            c.fillColor = nil; c.strokeColor = cyan; c.lineWidth = 2.5
+            root.addSublayer(c)
+        }
+        let s = NSAttributedString(string: "\(i + 1)", attributes: [.font: font, .foregroundColor: NSColor(red: 0.03, green: 0.07, blue: 0.16, alpha: 1)])
+        let largo = max(alto, ceil(s.size().width) + 9)
+        // sopra l'angolo in alto a sinistra; se li' c'e' gia' un altro numero, accanto; mai fuori dallo schermo
+        var r = CGRect(x: b.minX - largo * 0.35, y: size.height - b.minY - alto * 0.65, width: largo, height: alto)
+        for _ in 0..<4 where messi.contains(where: { $0.insetBy(dx: 1, dy: 1).intersects(r) }) { r.origin.x += largo + 1 }
+        r.origin.x = min(max(2, r.origin.x), size.width - largo - 2)
+        r.origin.y = min(max(2, r.origin.y), size.height - alto - 2)
+        messi.append(r)
+        let e = CALayer()
+        e.frame = r; e.cornerRadius = alto / 2
+        e.backgroundColor = cyan; e.borderColor = NSColor(white: 1, alpha: 0.9).cgColor; e.borderWidth = 1
+        e.shadowColor = NSColor.black.cgColor; e.shadowOpacity = 0.45; e.shadowRadius = 3; e.shadowOffset = CGSize(width: 0, height: -1)
+        let t = CATextLayer()
+        t.string = s; t.alignmentMode = .center; t.contentsScale = screen.backingScaleFactor
+        let h = ceil(s.size().height)
+        t.frame = CGRect(x: 0, y: (alto - h) / 2, width: largo, height: h)
+        e.addSublayer(t)
+        root.addSublayer(e)
+    }
+    return root
+}
+
+let root = numeri ? makeNumeri(size: size, boxes: boxes) : makeRoot(size: size, boxes: boxes)
 
 if let out = snapshot {                                   // solo per provare l'aspetto: disegna in un PNG trasparente
     let scale: CGFloat = 1

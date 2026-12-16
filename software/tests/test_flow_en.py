@@ -54,10 +54,18 @@ async def test_a_reminder_missing_its_time_asks_for_it_and_the_answer_completes_
 
 
 async def test_what_aria_cannot_do_is_said_plainly():
-    a, hub, script, tts, spk = flow(["call my mom", "turn off the lights"])
+    a, hub, script, tts, spk = flow(["send a whatsapp to my mom", "unlock the front door"])
     await run(a)
     said = " ".join(tts.said)
-    assert ("phone calls" in said.lower() or "can't make phone calls" in said.lower()) and "lights" in said and not script.calls
+    assert "WhatsApp" in said and "locks" in said and not script.calls
+
+
+async def test_a_call_to_someone_not_in_the_contacts_is_said_plainly_and_nothing_is_dialled():
+    a, hub, script, tts, spk = flow(["call my mom"])
+    await run(a)
+    said = " ".join(tts.said)
+    assert "Contacts" in said and not script.calls
+    assert not any(c[:1] == ["open"] for c in a.tools.mac._run.calls)
 
 
 async def test_help_in_english():
@@ -97,9 +105,9 @@ async def test_goodbye_ends_the_conversation():
 
 
 async def test_a_request_not_understood_is_said_honestly():
-    a, hub, script, tts, spk = flow(["cancel my reminder to call Mark"])
+    a, hub, script, tts, spk = flow(["change my reminder to call Mark"])                  # (0.5: «cancel my reminder» ora lo toglie, con conferma)
     await run(a)
-    assert any("can't cancel or change reminders" in s or "I'm not sure I understood" in s for s in tts.said), tts.said
+    assert any("can't do it that way" in s or "I'm not sure I understood" in s for s in tts.said), tts.said
     assert not script.calls
 
 

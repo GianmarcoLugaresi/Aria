@@ -24,6 +24,9 @@ _NOT_NAMES = {
     "niente", "nulla", "tutto", "tanto", "molto", "poco", "solo", "anche", "ora", "adesso", "oggi", "domani", "ieri", "stasera", "boh",
     "era", "ero", "hai", "ha", "abbiamo", "stavo", "studiavo", "faccio", "fai", "fa", "vai", "va", "e", "è", "sei", "siamo", "state", "stato", "stata", "fatto", "detto",
 }
+_NOT_NAMES |= {"continua", "aspetta", "avanti", "dimmi", "dicevi", "prego", "basta", "stop", "fermati", "ripeti", "attimo", "momento", "vabbe", "vabbè",
+               "dai", "okay", "zitta", "taci", "silenzio", "prosegui", "riprendi", "finisci", "insomma", "cioe", "cioè", "comunque", "esatto", "certo",
+               "capito", "perfetto", "mah"}                     # parole da conversazione («continua», «aspetta»): non sono un nome ne' una citta'
 _NOT_CITIES = _NOT_NAMES | {
     "fretta", "buon", "cattivo", "umore", "turno", "guardia", "nuovo", "nuova", "passaggio", "parola", "corsa", "ritorno", "pessimo", "ottimo",
     "lavoro", "scuola", "ufficio", "camera", "letto", "campo", "strada", "viaggio", "vacanza", "ferie", "riunione", "palestra", "mezzo", "parte",
